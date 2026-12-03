@@ -46,29 +46,32 @@ jobs:
 
       - name: Read version
         id: version
+        shell: bash
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF#refs/tags/v}"
           else
-            VERSION=$(grep -oP '(?<=<AssemblyVersion>)[^<]+' src/LinePuppyDuo.App/LinePuppyDuo.App.csproj || echo 0.6.0)
+            VERSION="1.0.0"
           fi
-          SHORT_SHA=${GITHUB_SHA::7}
+          SHORT_SHA="${GITHUB_SHA:0:7}"
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "short_sha=$SHORT_SHA" >> $GITHUB_OUTPUT
 
       - name: Publish self-contained build
+        shell: bash
         run: |
-          dotnet publish src/LinePuppyDuo.App/LinePuppyDuo.App.csproj `
-            -c Release -r win-x64 --self-contained `
-            -p:PublishTrimmed=false `
-            -p:PublishSingleFile=true `
-            -p:IncludeNativeLibrariesForSelfExtract=true `
+          dotnet publish src/LinePuppyDuo.App/LinePuppyDuo.App.csproj \
+            -c Release -r win-x64 --self-contained \
+            -p:PublishTrimmed=false \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
             -o dist/publish
 
       - name: Collect the app into a zip
+        shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist/package | Out-Null
-          Copy-Item dist/publish/* dist/package/
+          Copy-Item dist/publish/* dist/package/ -Recurse
           Compress-Archive -Path dist/package/* -DestinationPath "dist/LinePuppyDuo-v${{ steps.version.outputs.version }}-win-x64.zip"
 
       - name: Upload the build
