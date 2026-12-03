@@ -1,0 +1,31 @@
+<Project>
+
+  <PropertyGroup>
+    <LangVersion>12</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!--
+    The WPF build pipeline compiles the project twice: once through a
+    temporary "_wpftmp" project (which generates the .g.cs code-behind and runs
+    the markup compiler) and once for real. The temporary project does not
+    inherit the project's own implicit usings, so every source file that relied
+    on "the project's own namespaces are imported automatically" failed with
+    CS0246 once the incremental cache was cleared.
+
+    Declaring the usings here makes both compilations see the same set.
+  -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'LinePuppyDuo.App'">
+    <Using Include="LinePuppyDuo.Core.Model" />
+    <Using Include="LinePuppyDuo.Core.Animation" />
+    <Using Include="LinePuppyDuo.Core.Chat" />
+    <Using Include="LinePuppyDuo.Core.Interaction" />
+    <Using Include="LinePuppyDuo.Core.Net" />
+    <Using Include="LinePuppyDuo.Core.Settings" />
+    <Using Include="LinePuppyDuo.Rendering" />
+    <Using Include="LinePuppyDuo.Platform.Windows" />
+  </ItemGroup>
+
+</Project>

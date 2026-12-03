@@ -1,0 +1,583 @@
+using System.Collections.ObjectModel;
+using System.Windows.Input;
+using System.Windows.Threading;
+using LinePuppyDuo.Core.Model;
+using LinePuppyDuo.Core.Settings;
+
+namespace LinePuppyDuo.App.ViewModels;
+
+/// <summary>
+/// The single view model of the control panel.
+/// </summary>
+/// <remarks>
+/// <para>
+/// This is the Windows counterpart of <c>ui/MainViewModel.kt</c>: it owns the
+/// <see cref="SettingsStore"/> (through <see cref="App.Settings"/>) and the
+/// <see cref="DesktopPet"/> (through <see cref="App.Pet"/>), and every tab view
+/// model delegates its commands back here. That way there is exactly one
+/// place that writes settings and one place that talks to the overlay.
+/// </para>
+/// <para>
+/// <b>Re-entrancy:</b> <see cref="SettingsStore"/> raises
+/// <see cref="SettingsStore.Changed"/> synchronously from inside
+/// <c>Save</c>/<c>Set*</c>, which the tab view models call from property
+/// setters. <see cref="IsApplyingSettings"/> marks the window in which the
+/// snapshot is pushed back into the view models, so the sliders and switches
+/// do not bounce the value straight back into the store.
+/// </para>
+/// <para>
+/// <b>Size / opacity:</b> pushed straight into
+/// <see cref="DesktopPet.SizeScale"/> and <see cref="DesktopPet.Opacity"/>, so
+/// the sliders change the running pet immediately; a change made while the pet
+/// is stopped is applied when it is started next.
+/// </para>
+/// </remarks>
+public sealed class MainViewModel : ObservableObject
+{
+    /// <summary>How long a toast stays visible.</summary>
+    private static readonly TimeSpan NoticeLifetime = TimeSpan.FromSeconds(6);
+
+    private readonly Dispatcher _dispatcher;
+    private readonly DispatcherTimer _statusTimer;
+
+    private AppSettings _settings;
+    private PanelTab _selectedTab = PanelTab.Pet;
+    private ICommand? _selectedTabCommand;
+    private StatusNotice? _notice;
+    private bool _isPetRunning;
+    private bool _isApplyingSettings;
+    private bool _sizeChangePendingRestart;
+    private AppSettings? _pendingSettings;
+    private bool _applyQueued;
+    private CharacterArtwork _artwork = CharacterArtwork.None;
+    private DispatcherTimer? _noticeTimer;
+
+    /// <summary>Creates the view model.</summary>
+    /// <param name="dispatcher">The UI thread dispatcher; <c>null</c> uses the current one.</param>
+    /// <param name="settings">The settings store; <c>null</c> uses the application wide one.</param>
+    /// <param name="pet">The overlay controller; <c>null</c> uses the application wide one.</param>
+    /// <param name="artwork">The decoded portraits; <c>null</c> decodes them.</param>
+    public MainViewModel(
+        Dispatcher? dispatcher = null,
+        SettingsStore? settings = null,
+        DesktopPet? pet = null,
+        CharacterArtwork? artwork = null)
+    {
+        _dispatcher = dispatcher ?? Dispatcher.CurrentDispatcher;
+        Settings = settings ?? App.Settings;
+        Pet = pet ?? App.Pet;
+        _settings = Settings.Current;
+        _artwork = artwork ?? CharacterArtworkLoader.Load();
+
+        PetTab = new PetTabViewModel(this);
+        ApiTab = new ApiTabViewModel(this);
+        AboutTab = new AboutTabViewModel(this);
+
+        _selectedTabCommand = new RelayCommand(SelectTab);
+
+        StartPetCommand = new RelayCommand(StartPet, () => !IsPetRunning);
+        StopPetCommand = new RelayCommand(StopPet, () => IsPetRunning);
+        TogglePetCommand = new RelayCommand(() =>
+        {
+            if (IsPetRunning)
+            {
+                StopPet();
+            }
+            else
+            {
+                StartPet();
+            }
+        });
+        SwitchCharacterCommand = new RelayCommand(SwitchCharacterNow, () => IsPetRunning);
+        DismissNoticeCommand = new RelayCommand(DismissNotice);
+
+        BuildCharacterCards();
+        ApplySettings(_settings, fromStore: true);
+        HookPet();
+        IsPetRunning = Pet.IsRunning;
+        UpdateStatus();
+
+        _statusTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
+        {
+            Interval = TimeSpan.FromSeconds(1),
+        };
+        _statusTimer.Tick += OnStatusTick;
+        _statusTimer.Start();
+
+        Settings.Changed += OnSettingsChanged;
+    }
+
+    /// <summary>The settings store behind the panel.</summary>
+    public SettingsStore Settings { get; }
+
+    /// <summary>The overlay controller behind the panel.</summary>
+    public DesktopPet Pet { get; }
+
+    /// <summary>The newest settings snapshot.</summary>
+    public AppSettings CurrentSettings => _settings;
+
+    /// <summary>The character the user picked.</summary>
+    public PuppyCharacter CurrentCharacter => _settings.SelectedCharacter;
+
+    /// <summary>The character cards, in fixed order (Maltese first).</summary>
+    public ObservableCollection<CharacterCardViewModel> CharacterCards { get; } =
+        new ObservableCollection<CharacterCardViewModel>();
+
+    /// <summary>The「桌宠」tab.</summary>
+    public PetTabViewModel PetTab { get; }
+
+    /// <summary>The「API 配置」tab.</summary>
+    public ApiTabViewModel ApiTab { get; }
+
+    /// <summary>The「关于」tab.</summary>
+    public AboutTabViewModel AboutTab { get; }
+
+    /// <summary>Starts the overlay.</summary>
+    public ICommand StartPetCommand { get; }
+
+    /// <summary>Stops the overlay.</summary>
+    public ICommand StopPetCommand { get; }
+
+    /// <summary>Flips the overlay state.</summary>
+    public ICommand TogglePetCommand { get; }
+
+    /// <summary>Switches the character on the desktop.</summary>
+    public ICommand SwitchCharacterCommand { get; }
+
+    /// <summary>Clears the toast.</summary>
+    public ICommand DismissNoticeCommand { get; }
+
+    /// <summary>The selected tab.</summary>
+    public PanelTab SelectedTab
+    {
+        get => _selectedTab;
+        set
+        {
+            if (!SetProperty(ref _selectedTab, value))
+            {
+                return;
+            }
+
+            OnPropertyChanged(nameof(SelectedTabIndex));
+        }
+    }
+
+    /// <summary>The selected tab as an index (for the <c>TabControl</c>).</summary>
+    public int SelectedTabIndex
+    {
+        get => (int)_selectedTab;
+        set
+        {
+            if (value >= 0 && value <= 2)
+            {
+                SelectedTab = (PanelTab)value;
+            }
+        }
+    }
+
+    /// <summary>The command bound to a tab header button.</summary>
+    public ICommand SelectedTabCommand
+    {
+        get => _selectedTabCommand!;
+        set => _selectedTabCommand = value;
+    }
+
+    /// <summary>Whether the overlay is on the desktop.</summary>
+    public bool IsPetRunning
+    {
+        get => _isPetRunning;
+        private set
+        {
+            if (!SetProperty(ref _isPetRunning, value))
+            {
+                return;
+            }
+
+            PetTab.IsRunning = value;
+            OnPropertiesChanged(nameof(RunStateText), nameof(StatusText));
+            UpdateStatus();
+        }
+    }
+
+    /// <summary>"桌宠运行中" / "桌宠未启动".</summary>
+    public string RunStateText => _isPetRunning ? "桌宠运行中" : "桌宠未启动";
+
+    /// <summary>The full status bar text.</summary>
+    public string StatusText { get; private set; } = string.Empty;
+
+    /// <summary>True while <see cref="ApplySettings"/> is pushing values back.</summary>
+    public bool IsApplyingSettings => _isApplyingSettings;
+
+    /// <summary>The toast, or <c>null</c>.</summary>
+    public StatusNotice? Notice
+    {
+        get => _notice;
+        set
+        {
+            if (SetProperty(ref _notice, value))
+            {
+                OnPropertyChanged(nameof(HasNotice));
+            }
+        }
+    }
+
+    /// <summary>True when a toast is visible.</summary>
+    public bool HasNotice => _notice is not null;
+
+    /// <summary>
+    /// Re-reads the overlay state after something outside the panel started
+    /// or stopped it (the <c>--pet</c> command line switch).
+    /// </summary>
+    public void RefreshFromPet()
+    {
+        IsPetRunning = Pet.IsRunning;
+        UpdateStatus();
+    }
+
+    /// <summary>Clears the toast.</summary>
+    public void DismissNotice() => Notice = null;
+
+    /// <summary>
+    /// Selects a tab from a command parameter (index, <see cref="PanelTab"/>
+    /// or its name).
+    /// </summary>
+    /// <param name="parameter">The parameter.</param>
+    public void SelectTab(object? parameter)
+    {
+        switch (parameter)
+        {
+            case int index:
+                SelectedTabIndex = index;
+                break;
+            case PanelTab tab:
+                SelectedTab = tab;
+                break;
+            case string text when int.TryParse(text, out var parsed):
+                SelectedTabIndex = parsed;
+                break;
+            case string text when Enum.TryParse<PanelTab>(text, ignoreCase: true, out var named):
+                SelectedTab = named;
+                break;
+        }
+    }
+
+    /// <summary>Chooses the character (persisted immediately).</summary>
+    /// <param name="character">The character.</param>
+    public void SelectCharacter(PuppyCharacter character)
+    {
+        if (character == _settings.SelectedCharacter)
+        {
+            return;
+        }
+
+        var previous = Pet.Character;
+        Settings.SetCharacter(character);
+
+        // The Kotlin original also pushes the selection into the running
+        // overlay. DesktopPet only exposes "switch to the other one", so use
+        // it when the running pet shows the previous character.
+        if (Pet.IsRunning && previous != character)
+        {
+            Pet.SwitchCharacter();
+        }
+
+        Report(NoticeKind.Success, $"已切换到 {PuppyCharacterInfo.Label(character)}。");
+    }
+
+    /// <summary>Switches to the other character on the desktop and in the settings.</summary>
+    public void SwitchCharacterNow()
+    {
+        var next = PuppyCharacterInfo.Other(_settings.SelectedCharacter);
+        Settings.SetCharacter(next);
+        Pet.SwitchCharacter();
+        Report(NoticeKind.Info, $"换伙伴：{PuppyCharacterInfo.Label(next)} 上场。");
+    }
+
+    /// <summary>Persists a new pet size and pushes it to the running overlay.</summary>
+    /// <param name="scale">0.5 - 1.5.</param>
+    public void ChangePetScale(float scale)
+    {
+        Settings.SetPetScale(scale);
+        Pet.SizeScale = scale;
+        MarkSizeChange();
+    }
+
+    /// <summary>Persists a new pet opacity and pushes it to the running overlay.</summary>
+    /// <param name="alpha">0.3 - 1.0.</param>
+    public void ChangePetAlpha(float alpha)
+    {
+        Settings.SetPetAlpha(alpha);
+        Pet.Opacity = alpha;
+        MarkSizeChange();
+    }
+
+    /// <summary>Persists the memory switch.</summary>
+    /// <param name="enabled">The new value.</param>
+    public void ChangeMemoryEnabled(bool enabled) => Settings.SetMemoryEnabled(enabled);
+
+    /// <summary>Persists the reminder switch.</summary>
+    /// <param name="enabled">The new value.</param>
+    public void ChangeReminderEnabled(bool enabled) => Settings.SetReminderEnabled(enabled);
+
+    /// <summary>Persists the reminder interval.</summary>
+    /// <param name="minutes">5 - 240.</param>
+    public void ChangeReminderMinutes(int minutes) => Settings.SetReminderInterval(minutes);
+
+    /// <summary>Saves the API editor through the settings store.</summary>
+    /// <param name="baseUrl">The endpoint.</param>
+    /// <param name="apiKey">The effective plaintext key.</param>
+    /// <param name="modelName">The model.</param>
+    /// <param name="maltesePrompt">The Maltese prompt.</param>
+    /// <param name="goldenPrompt">The golden retriever prompt.</param>
+    public void SaveApiSettings(
+        string baseUrl,
+        string apiKey,
+        string modelName,
+        string maltesePrompt,
+        string goldenPrompt) =>
+        Settings.SaveApiSettings(baseUrl, apiKey, modelName, maltesePrompt, goldenPrompt);
+
+    /// <summary>Starts the overlay.</summary>
+    public void StartPet()
+    {
+        try
+        {
+            Pet.Start();
+
+            // The overlay starts with its own defaults; push the persisted
+            // appearance right away so the slider values are honoured.
+            Pet.SizeScale = _settings.PetScale;
+            Pet.Opacity = _settings.PetAlpha;
+            IsPetRunning = Pet.IsRunning;
+            _sizeChangePendingRestart = false;
+            Report(NoticeKind.Success, "桌宠上桌啦，双击它可以聊天。");
+        }
+        catch (Exception exception)
+        {
+            Report(NoticeKind.Error, $"启动失败：{exception.Message}");
+        }
+
+        UpdateStatus();
+    }
+
+    /// <summary>Stops the overlay.</summary>
+    public void StopPet()
+    {
+        Pet.Stop();
+        IsPetRunning = Pet.IsRunning;
+        Report(NoticeKind.Info, "桌宠已收起，设置都还留着。");
+        UpdateStatus();
+    }
+
+    /// <summary>Plays one animation on the overlay.</summary>
+    /// <param name="state">The animation.</param>
+    /// <returns><see langword="false"/> when the overlay is not running.</returns>
+    public bool PreviewState(PuppyState state)
+    {
+        if (!Pet.IsRunning)
+        {
+            return false;
+        }
+
+        Pet.Preview(state);
+        UpdateStatus();
+        return true;
+    }
+
+    /// <summary>Shows a toast.</summary>
+    /// <param name="kind">The severity of the toast.</param>
+    /// <param name="text">The message.</param>
+    /// <param name="autoHide">Whether the toast disappears by itself.</param>
+    public void Report(NoticeKind kind, string text, bool autoHide = true)
+    {
+        Notice = new StatusNotice(kind, text);
+        if (!autoHide)
+        {
+            return;
+        }
+
+        _noticeTimer ??= new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
+        {
+            Interval = NoticeLifetime,
+        };
+        _noticeTimer.Stop();
+        _noticeTimer.Tick -= OnNoticeTimeout;
+        _noticeTimer.Tick += OnNoticeTimeout;
+        _noticeTimer.Start();
+    }
+
+    /// <summary>Detaches the view model from the store and the overlay.</summary>
+    public void Detach()
+    {
+        Settings.Changed -= OnSettingsChanged;
+        UnhookPet();
+        _statusTimer.Stop();
+        _statusTimer.Tick -= OnStatusTick;
+        if (_noticeTimer is not null)
+        {
+            _noticeTimer.Stop();
+            _noticeTimer.Tick -= OnNoticeTimeout;
+        }
+    }
+
+    /// <summary>
+    /// Pushes a snapshot into every tab. Public so a change made elsewhere
+    /// (the overlay's own menus, a restored settings file) shows up too.
+    /// </summary>
+    /// <param name="settings">The snapshot.</param>
+    /// <param name="fromStore">True when the snapshot came from the store.</param>
+    public void ApplySettings(AppSettings settings, bool fromStore)
+    {
+        _settings = settings;
+
+        var previousApplying = _isApplyingSettings;
+        _isApplyingSettings = true;
+        try
+        {
+            PetTab.ApplySettings(settings);
+            ApiTab.ApplySettings(settings);
+            UpdateSelection();
+        }
+        finally
+        {
+            _isApplyingSettings = previousApplying;
+        }
+
+        OnPropertiesChanged(nameof(CurrentSettings), nameof(CurrentCharacter));
+        if (fromStore)
+        {
+            OnPropertyChanged(nameof(StatusText));
+        }
+    }
+
+    /// <summary>Updates the pet size in the running overlay.</summary>
+    /// <param name="scale">0.5 - 1.5.</param>
+    public void ApplyPetScale(float scale) => Pet.SizeScale = scale;
+
+    /// <summary>Updates the pet opacity in the running overlay.</summary>
+    /// <param name="alpha">0.3 - 1.0.</param>
+    public void ApplyPetOpacity(float alpha) => Pet.Opacity = alpha;
+
+    /// <summary>Rebuilds the status text from the live overlay state.</summary>
+    public void UpdateStatus()
+    {
+        var parts = new List<string>
+        {
+            Pet.IsRunning ? "桌宠运行中" : "桌宠未启动",
+            PuppyCharacterInfo.Label(_settings.SelectedCharacter),
+        };
+
+        if (Pet.IsRunning)
+        {
+            parts.Add($"当前动作 {PetTab.CurrentAction}（{Pet.State}）");
+        }
+
+        if (_sizeChangePendingRestart)
+        {
+            parts.Add("尺寸/透明度：桌宠下次启动时生效");
+        }
+
+        StatusText = string.Join(" · ", parts);
+        OnPropertyChanged(nameof(StatusText));
+    }
+
+    private void BuildCharacterCards()
+    {
+        CharacterCards.Clear();
+        CharacterCards.Add(new CharacterCardViewModel(
+            PuppyCharacter.Maltese,
+            "PuppyMalteseAccentBrush",
+            _artwork.MaltesePortrait));
+        CharacterCards.Add(new CharacterCardViewModel(
+            PuppyCharacter.GoldenRetriever,
+            "PuppyGoldenAccentBrush",
+            _artwork.GoldenPortrait));
+        UpdateSelection();
+    }
+
+    private void UpdateSelection()
+    {
+        foreach (var card in CharacterCards)
+        {
+            card.IsSelected = card.Character == _settings.SelectedCharacter;
+        }
+    }
+
+    private void HookPet()
+    {
+        Pet.Notice += OnPetNotice;
+    }
+
+    private void UnhookPet()
+    {
+        Pet.Notice -= OnPetNotice;
+    }
+
+    private void OnPetNotice(string message)
+    {
+        if (!_dispatcher.CheckAccess())
+        {
+            _dispatcher.BeginInvoke(new Action(() => OnPetNotice(message)));
+            return;
+        }
+
+        Report(NoticeKind.Info, message);
+        UpdateStatus();
+    }
+
+    private void OnSettingsChanged(AppSettings settings)
+    {
+        if (!_dispatcher.CheckAccess())
+        {
+            // A full refresh every second while a slider is dragged looks like
+            // a hang; caching the newest snapshot and applying it once at
+            // background priority keeps the UI responsive.
+            _pendingSettings = settings;
+            if (_applyQueued)
+            {
+                return;
+            }
+
+            _applyQueued = true;
+            _dispatcher.BeginInvoke(
+                DispatcherPriority.Background,
+                new Action(() =>
+                {
+                    _applyQueued = false;
+                    var newest = _pendingSettings;
+                    _pendingSettings = null;
+                    if (newest is not null)
+                    {
+                        OnSettingsChanged(newest);
+                    }
+                }));
+            return;
+        }
+
+        ApplySettings(settings, fromStore: true);
+        UpdateStatus();
+    }
+
+    private void OnStatusTick(object? sender, EventArgs e) => UpdateStatus();
+
+    private void OnNoticeTimeout(object? sender, EventArgs e)
+    {
+        _noticeTimer?.Stop();
+        Notice = null;
+    }
+
+    private void MarkSizeChange()
+    {
+        if (!Pet.IsRunning)
+        {
+            _sizeChangePendingRestart = true;
+            UpdateStatus();
+            PetTab.AppearanceNote = "已保存，桌宠下次启动时按这个大小/透明度出现。";
+            return;
+        }
+
+        _sizeChangePendingRestart = false;
+        UpdateStatus();
+        PetTab.AppearanceNote = "已实时同步到桌面上的小狗。";
+    }
+}
