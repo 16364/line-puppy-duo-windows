@@ -31,12 +31,26 @@ public static class DisplayMetrics
     /// <summary>
     /// Scale factor of the primary display (1.0 = 96 DPI = 100%).
     /// </summary>
+    /// <remarks>
+    /// The window handle of the system ("desktop") is of no use here:
+    /// <c>GetDpiForWindow</c> needs a real window and answers 0 for an invalid
+    /// one, so the pet used to be drawn at 140 physical pixels on every
+    /// display - half the size on a 200% one. The system DPI is the right
+    /// source for the size the pet starts with.
+    /// </remarks>
     public static double PrimaryDpiScale
     {
         get
         {
-            var dpi = NativeMethods.GetDpiForWindow(IntPtr.Zero);
-            return dpi == 0 ? 1.0 : dpi / 96.0;
+            var dpi = NativeMethods.GetDpiForSystem();
+            if (dpi == 0)
+            {
+                return 1.0;
+            }
+
+            // Clamped: a broken font/dpi configuration must not blow the pet
+            // up to a size the graphics memory cannot hold.
+            return Math.Clamp(dpi / 96.0, 1.0, 3.0);
         }
     }
 

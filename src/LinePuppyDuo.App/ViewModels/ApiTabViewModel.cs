@@ -145,7 +145,7 @@ public sealed class ApiTabViewModel : ObservableObject
         });
 
         SaveCommand = new RelayCommand(Save, () => !_isBusy);
-        TestCommand = new RelayCommand(() => { _ = TestAsync(); }, () => !_isBusy);
+        TestCommand = new RelayCommand(RunTest, () => !_isBusy);
         ResetPromptsCommand = new RelayCommand(ResetPrompts);
         ClearKeyCommand = new RelayCommand(ClearKey);
         ToggleKeyVisibilityCommand = new RelayCommand(() => IsKeyVisible = !IsKeyVisible);
@@ -432,7 +432,7 @@ public sealed class ApiTabViewModel : ObservableObject
         {
             if (SetProperty(ref _isBusy, value))
             {
-                OnPropertyChanged(nameof(StatusLine));
+                OnPropertiesChanged(nameof(StatusLine), nameof(IsBusy));
             }
         }
     }
@@ -518,12 +518,38 @@ public sealed class ApiTabViewModel : ObservableObject
         {
             var key = EffectiveKey(_apiKey, _owner.CurrentSettings);
             _owner.SaveApiSettings(_baseUrl, key, _modelName, _maltesePrompt, _goldenPrompt);
-            ApplySettings(_owner.CurrentSettings);
+
+            // The refresh goes through the owner: its ApplySettings() sets the
+            // "applying" flag, and that keeps the switches below from writing
+            // the values straight back into the store (which would start a
+            // second round of writes and a second toast).
+            _owner.ApplySettings(_owner.CurrentSettings, fromStore: true);
             _owner.Report(NoticeKind.Success, "API 配置已保存到本机（Key 已加密）。");
         }
         catch (Exception exception)
         {
             _owner.Report(NoticeKind.Error, $"保存失败：{exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Runs the connection test from the command.
+    /// </summary>
+    /// <remarks>
+    /// The task is observed here: a fire-and-forget task that faults would be
+    /// swallowed, and the panel would simply stop reacting - the button would
+    /// stay disabled and no error would be shown.
+    /// </remarks>
+    private async void RunTest()
+    {
+        try
+        {
+            await TestAsync();
+        }
+        catch (Exception exception)
+        {
+            IsBusy = false;
+            _owner.Report(NoticeKind.Error, $"连接测试出错了：{exception.Message}");
         }
     }
 
@@ -540,18 +566,35 @@ public sealed class ApiTabViewModel : ObservableObject
 
         var settings = _owner.CurrentSettings;
         var key = EffectiveKey(_apiKey, settings);
-        var config = new ApiConfig
+
+        // The editor values may be null (a binding that hands over null, a
+        // settings file without the key). Trimming them would throw before
+        // the try block below - and the button would stay disabled forever.
+        ApiConfig config;
+        try
         {
-            BaseUrl = _baseUrl.Trim(),
-            ApiKey = key,
-            Model = _modelName.Trim(),
-            MalteseSystemPrompt = string.IsNullOrWhiteSpace(_maltesePrompt)
-                ? DefaultPersonas.MaltesePrompt
-                : _maltesePrompt,
-            GoldenSystemPrompt = string.IsNullOrWhiteSpace(_goldenPrompt)
-                ? DefaultPersonas.GoldenPrompt
-                : _goldenPrompt,
-        };
+            config = new ApiConfig
+            {
+                BaseUrl = (_baseUrl ?? string.Empty).Trim(),
+                ApiKey = key,
+                Model = (_modelName ?? string.Empty).Trim(),
+                MalteseSystemPrompt = string.IsNullOrWhiteSpace(_maltesePrompt)
+                    ? DefaultPersonas.MaltesePrompt
+                    : _maltesePrompt,
+                GoldenSystemPrompt = string.IsNullOrWhiteSpace(_goldenPrompt)
+                    ? DefaultPersonas.GoldenPrompt
+                    : _goldenPrompt,
+            };
+        }
+        catch (Exception exception)
+        {
+            IsBusy = false;
+            ApplyPhase(ConnectionTestPhase.Failure);
+            TestStatus = FriendlyError.For(settings.SelectedCharacter, ChatErrorKind.InvalidUrl);
+            TestDetail = $"技术细节：{exception.GetType().Name}: {exception.Message}";
+            _owner.Report(NoticeKind.Error, "连接测试没法开始，配置有问题。");
+            return;
+        }
 
         var character = settings.SelectedCharacter;
 
@@ -607,11 +650,16 @@ public sealed class ApiTabViewModel : ObservableObject
             failure = FriendlyError.For(character, kind);
             technical = $"{exception.GetType().Name}: {exception.Message}";
         }
+        finally
+        {
+            // The busy flag has to come back in every case: the save and test
+            // buttons are disabled while it is set, so a forgotten reset would
+            // disable the whole tab for good.
+            clock.Stop();
+            IsBusy = false;
+        }
 
-        clock.Stop();
         var totalMs = clock.ElapsedMilliseconds;
-
-        IsBusy = false;
 
         if (!string.IsNullOrEmpty(failure))
         {

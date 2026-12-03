@@ -135,6 +135,16 @@ public sealed class ChatService : IDisposable
     }
 
     /// <summary>Cancels the request that is currently running, if any.</summary>
+    /// <remarks>
+    /// <see cref="CancellationTokenSource.Cancel"/> runs every registered
+    /// callback synchronously, and it wraps a failing callback into an
+    /// <see cref="AggregateException"/>. The SSE client registers a callback
+    /// that releases the HTTP response, so a failure there would escape into
+    /// the caller - and the caller is often an <c>async void</c> event
+    /// handler, where such an exception ends up as a crash dialog and leaves
+    /// the window in a half-disabled state. A failing callback must never
+    /// stop the cancellation.
+    /// </remarks>
     public void Cancel()
     {
         var active = _active;
@@ -150,6 +160,15 @@ public sealed class ChatService : IDisposable
         catch (ObjectDisposedException)
         {
             // Already finished.
+        }
+        catch (AggregateException)
+        {
+            // A cancellation callback failed. The request is cancelled all
+            // the same; only the cleanup of the callback was incomplete.
+        }
+        catch (Exception)
+        {
+            // Same reason: cancelling must not throw.
         }
     }
 

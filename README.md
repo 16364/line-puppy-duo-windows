@@ -108,8 +108,28 @@ src/
 ├─ LinePuppyDuo.Platform/    # Win32 集成：分层窗、DPI、诊断日志
 └─ LinePuppyDuo.App/         # WPF 外壳：控制面板、渲染线程编排
 tests/                       # xUnit，逐条对应 Kotlin 原测试
+│  ├─ LinePuppyDuo.Tests.Animation/   # 状态机、tick 数学、粒子
+│  ├─ LinePuppyDuo.Tests.Interaction/ # 布局与仲裁
+│  ├─ LinePuppyDuo.Tests.Net/         # SSE、URL 规则、错误文案
+│  ├─ LinePuppyDuo.Tests.Chat/        # 会话编排
+│  ├─ LinePuppyDuo.Tests.Settings/    # 设置持久化、密钥载荷
+│  ├─ LinePuppyDuo.Tests.Rendering/   # 像素拷贝的边界钳制
+│  └─ LinePuppyDuo.Tests.Platform/    # 分层窗的缓冲生命周期（需要 Windows 桌面）
 tools/OverlaySmoke/          # 分层窗冒烟测试
+tools/HangProbe/             # 「未响应」探针：模拟 Windows 的挂起检测
 ```
+
+### 诊断「未响应」
+
+Windows 判断一个程序「未响应」的方式是给它发一条 `WM_NULL` 并等一段时间。
+`HangProbe` 用的就是同一套机制，可以直接量出窗口到底卡了多久：
+
+```powershell
+dotnet run --project tools/HangProbe -- LinePuppyDuo 300
+```
+
+它会每隔一秒探测一次该进程的所有顶层窗口，输出最坏往返时间，并把超过
+3 秒没有应答的窗口报成 HUNG。
 
 ### 分层原则
 
@@ -181,6 +201,19 @@ tools/OverlaySmoke/          # 分层窗冒烟测试
 | 帧率 1000 FPS | 单核跑满、持续耗电 | 1ms 定时器每 tick 都重绘并合成；改为 60 FPS |
 | `settings.json` 是 UTF-16 | 应用完全启动不了 | `JsonDocument.Parse` 对非法代理项抛 `ArgumentException` 而不是 `JsonException`，catch 漏了 |
 | API Key 含换行 | HTTP 头注入 | `TryAddWithoutValidation` 原样保留 CR/LF；现在直接拒绝这样的 Key |
+| 帧回调里重建 DIB | `0xc0000005` + CLR 内部错误（0x80131506），进程直接消失 | 拖动尺寸滑块时重建位图发生在**帧回调内部**，回调手里的像素指针随即变成悬垂指针，拷贝直接写进已释放的 GDI 堆；现在重建被推迟到帧结束，拷贝也按行钳制 |
+| DIB 分配失败后留下空指针 | 下一帧把画面拷到地址 0 | 重建位图失败时旧缓冲被释放而尺寸已更新；现在先建新缓冲再切换，失败就保留旧的 |
+| 拖动尺寸滑块时每个像素 4 次写盘 | 面板整个卡死，Windows 报「应用程序挂起」 | 滑块的值立即推给桌宠，但落盘合并成一次；设置刷新也从「同步全量」改成后台优先级合并刷新 |
+| 取消聊天请求时回调抛异常 | 输入框和发送按钮永久禁用，聊天再也打不开 | `CancellationTokenSource.Cancel()` 会同步跑回调并把失败包成 `AggregateException`；现在取消路径一律不抛异常 |
+| 连接测试的空引用在 try 之外 | 点「测试连接」毫无反应，按钮永久禁用 | 编辑器里的地址/模型名可能为 null；现在先做空值合并，忙状态也放进 finally |
+| 按 key 取色全部退化成透明 | 运行状态点、测试结果配色、角色卡强调色全都看不见 | 调色板定义在窗口资源字典里，转换器却只查应用资源；现在两个地方都查 |
+| 贴图缓存只增不减 | 拖过尺寸滑块后内存一路涨，最后 OOM | 缓存键里带着像素高度，每个尺寸都是新条目；现在按 LRU 淘汰，最多留 16 张 |
+| 环形菜单标签 `Math.Clamp` 参数反转 | 小窗口下菜单渲染抛异常 | 窗口比标签还窄时上限会小于下限，`Math.Clamp` 直接抛 `ArgumentException`；现在按窗口宽度兜底 |
+| 主字体解析失败为空引用 | 整个渲染循环崩掉 | `SKTypeface.FromFamilyName` 失败时返回 null，现在回退到默认字体 |
+| 读取 DPI 传了空句柄 | 高分屏上桌宠只有应有大小的一半 | `GetDpiForWindow(IntPtr.Zero)` 永远返回 0，改用 `GetDpiForSystem()` |
+| 隐藏的窗口仍在合成 | 桌面卡顿、面板「未响应」 | `UpdateLayeredWindow` 会把整块像素上传给桌面合成器；环形菜单的缓冲是**整屏**大小，隐藏时仍以 60 帧/秒上传，等于每秒 880 MB，把合成器和 UI 线程一起拖垮；现在隐藏的窗口不再上传 |
+| 定时器每毫秒唤醒一次 | 三个叠加窗线程每秒各醒 1000 次，还占用高于普通优先级 | 改成 16 ms 一次（正好 60 帧），线程优先级降回普通 |
+| 停止桌宠时长时间阻塞 UI 线程 | 关掉桌宠时窗口「未响应」数秒 | 三个叠加窗各自 `Join` 最多 2 秒，合计 6 秒；现在每个最多 1 秒 |
 
 ---
 

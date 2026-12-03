@@ -170,7 +170,14 @@ public sealed class PetTabViewModel : ObservableObject
         get => _petScalePercent;
         set
         {
-            var clamped = Math.Clamp(Math.Round(value), AppSettings.MinScale * 100, AppSettings.MaxScale * 100);
+            // Rounded away from zero: the banker's rounding of Math.Round maps
+            // 50.5 to 50 and 51.5 to 52, so two neighbouring positions of the
+            // slider could produce the same value - and the slider then looked
+            // like it was stuck.
+            var clamped = Math.Clamp(
+                Math.Round(value, MidpointRounding.AwayFromZero),
+                AppSettings.MinScale * 100,
+                AppSettings.MaxScale * 100);
             if (!SetProperty(ref _petScalePercent, clamped))
             {
                 return;
@@ -191,7 +198,10 @@ public sealed class PetTabViewModel : ObservableObject
         get => _petAlphaPercent;
         set
         {
-            var clamped = Math.Clamp(Math.Round(value), AppSettings.MinAlpha * 100, AppSettings.MaxAlpha * 100);
+            var clamped = Math.Clamp(
+                Math.Round(value, MidpointRounding.AwayFromZero),
+                AppSettings.MinAlpha * 100,
+                AppSettings.MaxAlpha * 100);
             if (!SetProperty(ref _petAlphaPercent, clamped))
             {
                 return;

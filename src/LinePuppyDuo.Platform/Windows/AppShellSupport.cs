@@ -69,6 +69,17 @@ public sealed class SingleInstanceGuard : IDisposable
     private const string MutexName = @"Global\LinePuppyDuo.SingleInstance";
 
     /// <summary>
+    /// The fallback name, used when the global namespace is not available.
+    /// </summary>
+    /// <remarks>
+    /// A global mutex needs a privilege that a locked down machine (or a
+    /// restricted group policy) may not grant. Without a fallback the
+    /// application would die during the start-up - a crash before the window
+    /// is even on screen.
+    /// </remarks>
+    private const string LocalMutexName = @"Local\LinePuppyDuo.SingleInstance";
+
+    /// <summary>
     /// The window name of the tray icon, which doubles as the rendezvous
     /// point for the second instance.
     /// </summary>
@@ -80,11 +91,13 @@ public sealed class SingleInstanceGuard : IDisposable
     public const string TrayWindowName = "LinePuppyDuoTrayIcon";
 
     private readonly Mutex _mutex;
+    private readonly bool _ownsMutex;
     private bool _disposed;
 
-    private SingleInstanceGuard(Mutex mutex, bool isFirstInstance)
+    private SingleInstanceGuard(Mutex mutex, bool isFirstInstance, bool ownsMutex)
     {
         _mutex = mutex;
+        _ownsMutex = ownsMutex;
         IsFirstInstance = isFirstInstance;
     }
 
@@ -94,8 +107,26 @@ public sealed class SingleInstanceGuard : IDisposable
     /// <summary>Acquires the guard.</summary>
     public static SingleInstanceGuard Acquire()
     {
-        var mutex = new Mutex(initiallyOwned: true, MutexName, out var createdNew);
-        return new SingleInstanceGuard(mutex, createdNew);
+        try
+        {
+            var mutex = new Mutex(initiallyOwned: true, MutexName, out var createdNew);
+            return new SingleInstanceGuard(mutex, createdNew, createdNew);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // The global namespace is not available: fall back to the
+            // per-session mutex so the application still starts.
+            var mutex = new Mutex(initiallyOwned: true, LocalMutexName, out var createdNew);
+            return new SingleInstanceGuard(mutex, createdNew, createdNew);
+        }
+        catch (Exception exception)
+        {
+            Diagnostics.OverlayLog.Write("the single instance guard could not be created", exception);
+
+            // Without a guard the application runs alone. That is better than
+            // not running at all.
+            return new SingleInstanceGuard(new Mutex(initiallyOwned: true), true, true);
+        }
     }
 
     /// <summary>
@@ -162,7 +193,7 @@ public sealed class SingleInstanceGuard : IDisposable
         _disposed = true;
         try
         {
-            if (IsFirstInstance)
+            if (_ownsMutex)
             {
                 _mutex.ReleaseMutex();
             }
@@ -170,6 +201,9 @@ public sealed class SingleInstanceGuard : IDisposable
         catch (ApplicationException)
         {
             // Not the owner - nothing to release.
+        }
+        catch (ObjectDisposedException)
+        {
         }
 
         _mutex.Dispose();

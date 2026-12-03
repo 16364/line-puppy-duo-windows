@@ -228,6 +228,14 @@ public sealed class DesktopPet : IDisposable
     /// Recomputes the window size and asks the overlay to recreate its pixel
     /// buffer. Render thread only.
     /// </summary>
+    /// <remarks>
+    /// This must never run <em>inside</em> the frame callback: the callback
+    /// writes into the pixel buffer it was handed, and recreating that buffer
+    /// would leave the callback with a dangling pointer. The size change is
+    /// therefore always delivered as a command
+    /// (<see cref="PostToRenderThread"/>), which the render thread runs
+    /// <em>between</em> two frames.
+    /// </remarks>
     private void ApplySize()
     {
         if (!_sizeDirty)
@@ -246,11 +254,10 @@ public sealed class DesktopPet : IDisposable
 
         _sizePx = newSize;
 
-        // The resize has to take effect *now*: the frame that follows copies
-        // the Skia bitmap into the window's pixel buffer, and if that buffer
-        // still has the old size the copy would run past its end.
-        // ResizeNow() runs on this thread, which is the render thread, so it
-        // can rebuild the buffer in place.
+        // The resize has to take effect before the next frame copies the Skia
+        // bitmap into the window's pixel buffer, so that the two have the
+        // same size. ResizeNow() runs on this thread, which is the render
+        // thread, so it can rebuild the buffer in place.
         _window?.ResizeNow(newSize, newSize);
 
         // The frame loop also recomputes this each tick, but the anchor and the
@@ -290,7 +297,19 @@ public sealed class DesktopPet : IDisposable
         window.DoubleClicked += OnDoubleClicked;
         window.ContextRequested += OnContextRequested;
 
-        window.Start(OnFrame);
+        try
+        {
+            window.Start(OnFrame);
+        }
+        catch
+        {
+            // The overlay could not be created: the half built window has to
+            // go, otherwise its handle and its event would stay around for
+            // the rest of the session.
+            window.Dispose();
+            throw;
+        }
+
         _window = window;
 
         var screen = DisplayMetrics.VirtualScreen;
@@ -592,13 +611,18 @@ public sealed class DesktopPet : IDisposable
     {
         _pressPending = false;
 
+        // Every press takes the mouse capture (see OnPointerPressed). A click
+        // that never became a drag used to return here without giving it back,
+        // so the pet kept swallowing the pointer after a burst of clicks.
+        // Release it for both the click and the drag paths.
+        _window?.ReleasePointer();
+
         if (!_dragging)
         {
             return;
         }
 
         _dragging = false;
-        _window?.ReleasePointer();
         PostToRenderThread(() => _animator?.SetDragged(false));
 
         // Snap to the nearest screen edge, exactly like the Android version.
@@ -724,7 +748,6 @@ public sealed class DesktopPet : IDisposable
         _lastTickMs = nowMs;
 
         TickLongPress(nowMs);
-        ApplySize();
 
         // The animator is rebuilt after a stop/start cycle, so it has to
         // start with the character the pet is currently showing - otherwise
@@ -762,25 +785,12 @@ public sealed class DesktopPet : IDisposable
         // The layered window expects BGRA with premultiplied alpha, which is
         // exactly what the Skia bitmap holds, so this is a straight copy.
         //
-        // The copy must never exceed the destination buffer. The window's
-        // pixel buffer is rebuilt when the size changes, and the size change
-        // is applied at the start of this very frame - so the two are in sync
-        // here. The clamp is the safety net: without it a single frame with
-        // a stale buffer size writes past the end of the DIB and corrupts
-        // the heap (the bubble and the radial menu already guard this way).
-        var capacity = stride * Math.Max(0, _window?.PixelHeight ?? 0);
-        var byteCount = Math.Min(bitmap.ByteCount, capacity);
-        if (byteCount <= 0)
-        {
-            return;
-        }
-
-        unsafe
-        {
-            var source = (byte*)bitmap.GetPixels();
-            var destination = (byte*)pixels;
-            Buffer.MemoryCopy(source, destination, byteCount, byteCount);
-        }
+        // The copy is clamped to what the window's pixel buffer can really
+        // hold: the window is resized through the command queue, so for a
+        // frame or two it can still be the old size while the bitmap is
+        // already the new one. Copying the whole bitmap then would run past
+        // the end of the DIB and corrupt the GDI heap.
+        PixelBufferWriter.Copy(bitmap, pixels, stride, _window?.PixelHeight ?? 0);
     }
 
     private SKBitmap EnsureBitmap()

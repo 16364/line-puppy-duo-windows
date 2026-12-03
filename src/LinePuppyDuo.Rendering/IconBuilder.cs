@@ -65,6 +65,11 @@ public static class IconBuilder
             using var bitmap = RenderIcon(artwork, size);
             using var image = SKImage.FromBitmap(bitmap);
             using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+            if (data is null)
+            {
+                throw new InvalidOperationException($"The PNG encoding of the {size} px icon failed.");
+            }
+
             rendered.Add((size, data.ToArray()));
         }
 
@@ -85,9 +90,16 @@ public static class IconBuilder
         writer.Write((ushort)images.Count);
 
         // ICONDIRENTRY - the size is stored as a byte, so 256 becomes 0.
-        var offsets = new int[images.Count];
+        // Every entry is 16 bytes wide, and it has to point at the image data
+        // that follows the header. The offsets are therefore computed first.
         var headerSize = 6 + (16 * images.Count);
+        var offsets = new int[images.Count];
         var cursor = headerSize;
+        for (var index = 0; index < images.Count; index++)
+        {
+            offsets[index] = cursor;
+            cursor += images[index].Png.Length;
+        }
 
         for (var index = 0; index < images.Count; index++)
         {
@@ -99,8 +111,7 @@ public static class IconBuilder
             writer.Write((ushort)1);           // colour planes
             writer.Write((ushort)32);          // bits per pixel
             writer.Write(png.Length);
-            offsets[index] = cursor;
-            cursor += png.Length;
+            writer.Write(offsets[index]);      // offset of the image data
         }
 
         foreach (var (_, png) in images)

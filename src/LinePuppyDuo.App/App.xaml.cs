@@ -57,6 +57,42 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
+        try
+        {
+            StartUp(e);
+        }
+        catch (Exception exception)
+        {
+            // A failure during the start-up used to end the process with
+            // nothing but a crash report - the user just saw the pet flash
+            // and disappear. The failure is reported and the application
+            // closes down properly instead.
+            LogCrash(exception);
+
+            try
+            {
+                MessageBox.Show(
+                    $"线条小狗没能启动：\n\n{exception.Message}\n\n详情已写入 %TEMP%\\line-puppy-duo\\crash.log",
+                    "线条小狗",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+            catch
+            {
+                // A dialog is a courtesy, never a requirement.
+            }
+
+            _isExiting = true;
+            Shutdown(1);
+        }
+    }
+
+    /// <summary>
+    /// The start-up itself; separated from <see cref="OnStartup"/> so that a
+    /// failure can be reported instead of ending the process.
+    /// </summary>
+    private void StartUp(StartupEventArgs e)
+    {
         base.OnStartup(e);
 
         // One copy of the pet only: two of them would fight over the same
@@ -80,6 +116,7 @@ public partial class App : Application
                     MessageBoxImage.Information);
             }
 
+            OverlayLog.Write("app: another instance is already running, this one leaves");
             _instanceGuard.Dispose();
             Environment.Exit(0);
             return;
@@ -350,6 +387,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _isExiting = true;
+        OverlayLog.Write("app: shutting down");
 
         _chatWindow?.Close();
         _chatWindow = null;
