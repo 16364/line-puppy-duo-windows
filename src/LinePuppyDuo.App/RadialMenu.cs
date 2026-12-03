@@ -536,7 +536,12 @@ public sealed class RadialMenu : IDisposable
 
         if (!_visible || bufferHeight <= 1)
         {
-            if (bufferHeight > 1)
+            // The window covers the whole screen, so clearing its buffer means
+            // touching fifteen megabytes - sixty times a second, for a window
+            // that nobody can see. A hidden window shows nothing, so the
+            // stale pixels are harmless; the first frame after it is shown
+            // paints the whole picture anyway.
+            if (bufferHeight > 1 && _window.IsVisible)
             {
                 ClearBuffer(pixels, stride);
             }
@@ -612,15 +617,7 @@ public sealed class RadialMenu : IDisposable
             // and "resize applied" the buffer is still 1x1 while the bitmap is
             // already full-screen; copying the bitmap size there wrote off the
             // end of the DIB and crashed the CLR.
-            var byteCount = Math.Min(bitmap.ByteCount, stride * Math.Max(0, _window.PixelHeight));
-            if (byteCount <= 0)
-            {
-                return;
-            }
-
-            var source = (byte*)bitmap.GetPixels();
-            var destination = (byte*)pixels;
-            Buffer.MemoryCopy(source, destination, byteCount, byteCount);
+            PixelBufferWriter.Copy(bitmap, pixels, stride, _window.PixelHeight);
         }
     }
 
@@ -634,19 +631,8 @@ public sealed class RadialMenu : IDisposable
     /// window's stride ran off the end of the buffer and killed the process with
     /// an internal CLR error.
     /// </remarks>
-    private void ClearBuffer(IntPtr pixels, int stride)
-    {
-        var byteCount = stride * Math.Max(0, _window.PixelHeight);
-        if (byteCount <= 0 || pixels == IntPtr.Zero)
-        {
-            return;
-        }
-
-        unsafe
-        {
-            new Span<byte>((void*)pixels, byteCount).Clear();
-        }
-    }
+    private void ClearBuffer(IntPtr pixels, int stride) =>
+        PixelBufferWriter.Clear(pixels, stride, _window.PixelHeight);
 
     // ---- Window command queue (render thread) ----------------------------
 

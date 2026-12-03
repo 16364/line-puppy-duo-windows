@@ -119,6 +119,11 @@ public sealed class ChatHistoryStore
             catch (UnauthorizedAccessException)
             {
             }
+            catch (ArgumentException)
+            {
+                // A path that the file system rejects (an invalid character,
+                // a device path): the history simply stays as it is.
+            }
         }
     }
 
@@ -146,35 +151,57 @@ public sealed class ChatHistoryStore
     }
 
     /// <summary>Writes the encoded history atomically.</summary>
+    /// <remarks>
+    /// A failure to write is not fatal: the round is already in the in-memory
+    /// history, and the caller should not turn a successful answer into a
+    /// "network error" just because the disk was full or the file was locked
+    /// by another process.
+    /// </remarks>
     private void WriteCore(string encoded)
     {
-        var directory = System.IO.Path.GetDirectoryName(_path);
-        if (!string.IsNullOrEmpty(directory))
-        {
-            System.IO.Directory.CreateDirectory(directory!);
-        }
-
-        var temporary = _path + ".tmp";
         try
         {
-            System.IO.File.WriteAllText(temporary, encoded);
-            System.IO.File.Move(temporary, _path, overwrite: true);
-        }
-        finally
-        {
+            var directory = System.IO.Path.GetDirectoryName(_path);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                System.IO.Directory.CreateDirectory(directory!);
+            }
+
+            var temporary = _path + ".tmp";
             try
             {
-                if (System.IO.File.Exists(temporary))
+                System.IO.File.WriteAllText(temporary, encoded);
+                System.IO.File.Move(temporary, _path, overwrite: true);
+            }
+            finally
+            {
+                try
                 {
-                    System.IO.File.Delete(temporary);
+                    if (System.IO.File.Exists(temporary))
+                    {
+                        System.IO.File.Delete(temporary);
+                    }
+                }
+                catch (IOException)
+                {
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+                catch (ArgumentException)
+                {
                 }
             }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
+        }
+        catch (IOException)
+        {
+            // The history stays in memory; the next round tries again.
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+        catch (ArgumentException)
+        {
         }
     }
 }

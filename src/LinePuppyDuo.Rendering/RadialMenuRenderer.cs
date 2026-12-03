@@ -266,6 +266,13 @@ public sealed class RadialMenuRenderer
         int width,
         int height)
     {
+        if (index < 0 || index >= layout.Buttons.Count || index >= RadialMenuStyle.Items.Count)
+        {
+            // An out of range index is a programming error, not a reason to
+            // take the whole process down with an IndexOutOfRangeException.
+            return (width / 2f, height / 2f);
+        }
+
         var button = layout.Buttons[index];
         var metrics = paint.FontMetrics;
 
@@ -285,8 +292,13 @@ public sealed class RadialMenuRenderer
 
         const float edgePad = 2f;
 
-        // Keep the label inside the window on both axes.
-        centerX = Math.Clamp(centerX, textHalfWidth + edgePad, width - textHalfWidth - edgePad);
+        // Keep the label inside the window on both axes. The upper bound can
+        // fall below the lower one when the window is narrower than the label
+        // itself - Math.Clamp throws for min > max, and that exception would
+        // escape into the render loop.
+        var minX = textHalfWidth + edgePad;
+        var maxX = width - textHalfWidth - edgePad;
+        centerX = minX <= maxX ? Math.Clamp(centerX, minX, maxX) : width / 2f;
 
         var top = baseline + metrics.Ascent;
         var bottom = baseline + metrics.Descent;

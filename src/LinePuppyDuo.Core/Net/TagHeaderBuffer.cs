@@ -47,6 +47,9 @@ public sealed class TagHeaderBuffer
     /// </returns>
     public Result Feed(string chunk)
     {
+        // A null chunk is an empty chunk: the parser must never throw on it.
+        chunk ??= string.Empty;
+
         if (_resolved)
         {
             if (!_bodyStarted)

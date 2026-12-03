@@ -98,14 +98,19 @@ public partial class ChatInputWindow : Window
         SetBusy(true);
         StatusText.Text = "正在思考…";
 
-        // A fresh token per request; cancelling it really aborts the HTTP
-        // request, so the server stops generating (and stops charging).
-        _requestCts?.Cancel();
-        _requestCts?.Dispose();
-        _requestCts = new CancellationTokenSource();
-
         try
         {
+            // A fresh token per request; cancelling it really aborts the HTTP
+            // request, so the server stops generating (and stops charging).
+            //
+            // Cancelling runs every registered callback synchronously, and a
+            // callback that fails makes Cancel() throw. That has to happen
+            // inside the try: an exception in front of it would skip the
+            // finally and leave the input box and the send button disabled
+            // for good.
+            CancelRequest();
+            _requestCts = new CancellationTokenSource();
+
             await _chat.SendAsync(text, _character, SetStatus, _requestCts.Token);
         }
         catch (Exception exception)
@@ -118,6 +123,34 @@ public partial class ChatInputWindow : Window
         finally
         {
             SetBusy(false);
+        }
+    }
+
+    /// <summary>
+    /// Cancels the running request, if any.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="CancellationTokenSource.Cancel"/> runs the registered
+    /// callbacks synchronously and wraps a failing one into an
+    /// <see cref="AggregateException"/>. Cancelling must never throw: this is
+    /// called from event handlers, where an exception would end up as a crash
+    /// dialog and would skip the cleanup that follows.
+    /// </remarks>
+    private void CancelRequest()
+    {
+        var cts = _requestCts;
+        if (cts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (Exception exception)
+        {
+            LogCrash(exception);
         }
     }
 
@@ -197,7 +230,7 @@ public partial class ChatInputWindow : Window
         if (_requestCts is not null && !_requestCts.IsCancellationRequested && SendButton.IsEnabled == false)
         {
             // A request is running: stop it instead of closing.
-            _requestCts.Cancel();
+            CancelRequest();
             return;
         }
 
@@ -219,14 +252,22 @@ public partial class ChatInputWindow : Window
     {
         _isClosing = true;
 
-        // Closing the window must abort a running request: the Android
-        // v1.5.3 changelog calls this out as a bug fix - "cancel" used to stop
-        // only the UI while the server kept generating.
-        _requestCts?.Cancel();
-        _requestCts?.Dispose();
-        _requestCts = null;
-
-        ClosedByUser?.Invoke();
-        base.OnClosed(e);
+        try
+        {
+            // Closing the window must abort a running request: the Android
+            // v1.5.3 changelog calls this out as a bug fix - "cancel" used to stop
+            // only the UI while the server kept generating.
+            CancelRequest();
+            _requestCts?.Dispose();
+            _requestCts = null;
+        }
+        finally
+        {
+            // The owner has to learn that the window is gone - otherwise it
+            // would keep a reference to a closed window and every later
+            // double click on the pet would fail.
+            ClosedByUser?.Invoke();
+            base.OnClosed(e);
+        }
     }
 }

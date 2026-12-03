@@ -20,9 +20,12 @@ public static class EndpointResolver
     /// </summary>
     /// <param name="baseUrl">The base URL from the settings.</param>
     /// <returns>The endpoint, or an empty string when the URL is blank.</returns>
-    public static string EndpointFor(string baseUrl)
+    public static string EndpointFor(string? baseUrl)
     {
-        var trimmed = baseUrl.Trim().TrimEnd('/');
+        // A null URL is a blank URL: the caller gets an empty endpoint and can
+        // report "no endpoint configured" instead of a null reference in the
+        // middle of the SSE setup.
+        var trimmed = (baseUrl ?? string.Empty).Trim().TrimEnd('/');
         if (trimmed.Length == 0)
         {
             return string.Empty;

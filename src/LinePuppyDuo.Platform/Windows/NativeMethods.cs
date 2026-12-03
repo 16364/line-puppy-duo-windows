@@ -244,6 +244,13 @@ internal static class NativeMethods
     [DllImport("user32.dll", SetLastError = true)]
     public static extern uint GetDpiForWindow(IntPtr hwnd);
 
+    /// <summary>
+    /// The DPI of the system, i.e. of the primary display.
+    /// </summary>
+    /// <remarks>Windows 10 1607 and newer; the project targets 17763.</remarks>
+    [DllImport("user32.dll")]
+    public static extern uint GetDpiForSystem();
+
     [DllImport("user32.dll")]
     public static extern int GetSystemMetrics(int nIndex);
 

@@ -37,8 +37,23 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>How long a toast stays visible.</summary>
     private static readonly TimeSpan NoticeLifetime = TimeSpan.FromSeconds(6);
 
+    /// <summary>
+    /// How long the size and opacity sliders wait before the new value is
+    /// written to disk.
+    /// </summary>
+    /// <remarks>
+    /// The sliders push their value into the running pet right away - that is
+    /// what makes them feel live. Only the write to disk is delayed: a drag
+    /// produces dozens of values, and writing the settings file (plus the
+    /// secret file, plus a full refresh of the panel) for every one of them
+    /// used to block the UI thread so badly that Windows reported the
+    /// application as hung.
+    /// </remarks>
+    private static readonly TimeSpan AppearanceCommitDelay = TimeSpan.FromMilliseconds(400);
+
     private readonly Dispatcher _dispatcher;
     private readonly DispatcherTimer _statusTimer;
+    private readonly DispatcherTimer _appearanceCommitTimer;
 
     private AppSettings _settings;
     private PanelTab _selectedTab = PanelTab.Pet;
@@ -48,9 +63,15 @@ public sealed class MainViewModel : ObservableObject
     private bool _isApplyingSettings;
     private bool _sizeChangePendingRestart;
     private AppSettings? _pendingSettings;
-    private bool _applyQueued;
+    private int _applyQueued;
     private CharacterArtwork _artwork = CharacterArtwork.None;
     private DispatcherTimer? _noticeTimer;
+
+    /// <summary>The pet size that still has to be written to disk.</summary>
+    private float? _pendingPetScale;
+
+    /// <summary>The pet opacity that still has to be written to disk.</summary>
+    private float? _pendingPetAlpha;
 
     /// <summary>Creates the view model.</summary>
     /// <param name="dispatcher">The UI thread dispatcher; <c>null</c> uses the current one.</param>
@@ -103,6 +124,12 @@ public sealed class MainViewModel : ObservableObject
         };
         _statusTimer.Tick += OnStatusTick;
         _statusTimer.Start();
+
+        _appearanceCommitTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
+        {
+            Interval = AppearanceCommitDelay,
+        };
+        _appearanceCommitTimer.Tick += OnAppearanceCommit;
 
         Settings.Changed += OnSettingsChanged;
     }
@@ -179,7 +206,7 @@ public sealed class MainViewModel : ObservableObject
     public ICommand SelectedTabCommand
     {
         get => _selectedTabCommand!;
-        set => _selectedTabCommand = value;
+        set => SetProperty(ref _selectedTabCommand, value);
     }
 
     /// <summary>Whether the overlay is on the desktop.</summary>
@@ -256,7 +283,13 @@ public sealed class MainViewModel : ObservableObject
                 SelectedTabIndex = parsed;
                 break;
             case string text when Enum.TryParse<PanelTab>(text, ignoreCase: true, out var named):
-                SelectedTab = named;
+                // Enum.TryParse also accepts a plain number ("5"), and that
+                // would leave the tab control with an index it does not have.
+                if (Enum.IsDefined(named))
+                {
+                    SelectedTab = named;
+                }
+
                 break;
         }
     }
@@ -297,8 +330,12 @@ public sealed class MainViewModel : ObservableObject
     /// <param name="scale">0.5 - 1.5.</param>
     public void ChangePetScale(float scale)
     {
-        Settings.SetPetScale(scale);
+        // The pet follows the slider immediately; the write to disk waits for
+        // the drag to settle.
         Pet.SizeScale = scale;
+        _pendingPetScale = scale;
+        _appearanceCommitTimer.Stop();
+        _appearanceCommitTimer.Start();
         MarkSizeChange();
     }
 
@@ -306,9 +343,35 @@ public sealed class MainViewModel : ObservableObject
     /// <param name="alpha">0.3 - 1.0.</param>
     public void ChangePetAlpha(float alpha)
     {
-        Settings.SetPetAlpha(alpha);
+        // The pet follows the slider immediately; the write to disk waits for
+        // the drag to settle.
         Pet.Opacity = alpha;
+        _pendingPetAlpha = alpha;
+        _appearanceCommitTimer.Stop();
+        _appearanceCommitTimer.Start();
         MarkSizeChange();
+    }
+
+    /// <summary>
+    /// Writes the pending size and opacity to disk.
+    /// </summary>
+    private void OnAppearanceCommit(object? sender, EventArgs e)
+    {
+        _appearanceCommitTimer.Stop();
+
+        var scale = _pendingPetScale;
+        _pendingPetScale = null;
+        if (scale is not null)
+        {
+            Settings.SetPetScale(scale.Value);
+        }
+
+        var alpha = _pendingPetAlpha;
+        _pendingPetAlpha = null;
+        if (alpha is not null)
+        {
+            Settings.SetPetAlpha(alpha.Value);
+        }
     }
 
     /// <summary>Persists the memory switch.</summary>
@@ -409,15 +472,33 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Detaches the view model from the store and the overlay.</summary>
     public void Detach()
     {
+        // The sliders may still hold a value that was never written: the
+        // window is closing, so it has to be committed now.
+        FlushAppearance();
+
         Settings.Changed -= OnSettingsChanged;
         UnhookPet();
         _statusTimer.Stop();
         _statusTimer.Tick -= OnStatusTick;
+        _appearanceCommitTimer.Stop();
+        _appearanceCommitTimer.Tick -= OnAppearanceCommit;
         if (_noticeTimer is not null)
         {
             _noticeTimer.Stop();
             _noticeTimer.Tick -= OnNoticeTimeout;
         }
+    }
+
+    /// <summary>Writes a pending size or opacity to disk right away.</summary>
+    private void FlushAppearance()
+    {
+        if (!_appearanceCommitTimer.IsEnabled && _pendingPetScale is null && _pendingPetAlpha is null)
+        {
+            return;
+        }
+
+        _appearanceCommitTimer.Stop();
+        OnAppearanceCommit(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -527,35 +608,30 @@ public sealed class MainViewModel : ObservableObject
 
     private void OnSettingsChanged(AppSettings settings)
     {
-        if (!_dispatcher.CheckAccess())
+        // The newest snapshot is cached and applied once, at background
+        // priority - no matter which thread raised the change.
+        //
+        // A full refresh for every single change is what made the panel
+        // freeze: a slider drag produces dozens of changes, and each of them
+        // pushed the whole settings snapshot through every tab.
+        Interlocked.Exchange(ref _pendingSettings, settings);
+        if (Interlocked.CompareExchange(ref _applyQueued, 1, 0) != 0)
         {
-            // A full refresh every second while a slider is dragged looks like
-            // a hang; caching the newest snapshot and applying it once at
-            // background priority keeps the UI responsive.
-            _pendingSettings = settings;
-            if (_applyQueued)
-            {
-                return;
-            }
-
-            _applyQueued = true;
-            _dispatcher.BeginInvoke(
-                DispatcherPriority.Background,
-                new Action(() =>
-                {
-                    _applyQueued = false;
-                    var newest = _pendingSettings;
-                    _pendingSettings = null;
-                    if (newest is not null)
-                    {
-                        OnSettingsChanged(newest);
-                    }
-                }));
             return;
         }
 
-        ApplySettings(settings, fromStore: true);
-        UpdateStatus();
+        _dispatcher.BeginInvoke(
+            DispatcherPriority.Background,
+            new Action(() =>
+            {
+                Interlocked.Exchange(ref _applyQueued, 0);
+                var newest = Interlocked.Exchange(ref _pendingSettings, null);
+                if (newest is not null)
+                {
+                    ApplySettings(newest, fromStore: true);
+                    UpdateStatus();
+                }
+            }));
     }
 
     private void OnStatusTick(object? sender, EventArgs e) => UpdateStatus();

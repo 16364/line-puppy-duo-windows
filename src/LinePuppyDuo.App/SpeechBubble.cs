@@ -483,6 +483,14 @@ public sealed class SpeechBubble : IDisposable
                 1,
                 (int)Math.Ceiling(textHeightPx + padding.Top + padding.Bottom + (strokeWidth * 2) + WindowPadding));
 
+            // A long streaming answer can grow the bubble without any bound.
+            // The window would then ask Win32 for a DIB that is taller than the
+            // screen - and on a machine that cannot allocate it the window
+            // would be left without a pixel buffer, which is the crash this
+            // clamp avoids. The bubble never grows past the screen anyway.
+            bubbleWidth = Math.Min(bubbleWidth, Math.Max(1, screen.Width));
+            bubbleHeight = Math.Min(bubbleHeight, Math.Max(1, screen.Height));
+
             placed = BubbleLayout.Compute(
                 screenWidth: screen.Width,
                 screenHeight: screen.Height,
@@ -614,15 +622,7 @@ public sealed class SpeechBubble : IDisposable
             // resized through Post(), so for the frames between "bubble shown"
             // and "resize applied" the buffer can be smaller than the bitmap;
             // copying the bitmap size there would write off the end of the DIB.
-            var byteCount = Math.Min(bitmap.ByteCount, stride * Math.Max(0, _window.PixelHeight));
-            if (byteCount <= 0)
-            {
-                return;
-            }
-
-            var source = (byte*)bitmap.GetPixels();
-            var destination = (byte*)pixels;
-            Buffer.MemoryCopy(source, destination, byteCount, byteCount);
+            PixelBufferWriter.Copy(bitmap, pixels, stride, _window.PixelHeight);
         }
     }
 
@@ -635,19 +635,8 @@ public sealed class SpeechBubble : IDisposable
     /// the next show. Writing the bitmap's size through the window's stride would
     /// run off the end of the buffer.
     /// </remarks>
-    private void ClearBuffer(IntPtr pixels, int stride)
-    {
-        var byteCount = stride * Math.Max(0, _window.PixelHeight);
-        if (byteCount <= 0 || pixels == IntPtr.Zero)
-        {
-            return;
-        }
-
-        unsafe
-        {
-            new Span<byte>((void*)pixels, byteCount).Clear();
-        }
-    }
+    private void ClearBuffer(IntPtr pixels, int stride) =>
+        PixelBufferWriter.Clear(pixels, stride, _window.PixelHeight);
 
     public void Dispose()
     {

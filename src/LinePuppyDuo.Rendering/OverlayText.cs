@@ -245,11 +245,15 @@ public static class OverlayText
 
     private static FaceSet CreateFaceSet(SKFontStyleWeight weight)
     {
+        // The main face must never be null: FaceSet.Resolve dereferences it for
+        // every single character. A font manager that fails to resolve the
+        // family hands back a null face, and that would be a null reference
+        // in the middle of the render loop.
         var latin = SKTypeface.FromFamilyName(
             LatinFamily,
             weight,
             SKFontStyleWidth.Normal,
-            SKFontStyleSlant.Upright);
+            SKFontStyleSlant.Upright) ?? SKTypeface.Default;
 
         var fallbacks = new List<SKTypeface>();
         foreach (var family in FallbackFamilies)

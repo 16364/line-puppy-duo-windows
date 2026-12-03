@@ -154,8 +154,16 @@ public sealed class ChatRepository
         IReadOnlyList<ChatMessage> messages,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        // The SSE client applies no read timeout of its own (a reasoning model
+        // may stay silent for a long time before its first token), so this
+        // entry point needs an overall budget of its own: a server that keeps
+        // the connection open but never sends anything would otherwise hang
+        // the caller forever.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(TimeSpan.FromMilliseconds(RequestTimeoutMs));
+
         await foreach (var streamEvent in _client
-            .StreamAsync(config, messages, cancellationToken)
+            .StreamAsync(config, messages, budget.Token)
             .ConfigureAwait(false))
         {
             if (streamEvent is ChatStreamEvent.Delta delta)
@@ -478,7 +486,22 @@ public sealed class ChatRepository
             {
                 // Abort the request when the consumer stops early - the
                 // connection has to die right away, not after the budget.
-                _cts?.Cancel();
+                //
+                // Cancel() runs the registered callbacks synchronously and
+                // throws an AggregateException when one of them fails. That
+                // must not escape: the answer has already been streamed at
+                // this point, and a throwing cleanup would replace it with a
+                // "network error" bubble.
+                try
+                {
+                    _cts?.Cancel();
+                }
+                catch (Exception)
+                {
+                    // The cleanup of a callback failed; the request is aborted
+                    // all the same.
+                }
+
                 _cts?.Dispose();
                 var inner = _inner;
                 _inner = null;

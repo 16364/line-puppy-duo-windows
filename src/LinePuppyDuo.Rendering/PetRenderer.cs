@@ -291,6 +291,21 @@ public sealed class PetRenderer : IDisposable
         canvas.Restore();
     }
 
+    /// <summary>
+    /// The bold face the little text particles (notes, Zzz, hearts) use.
+    /// </summary>
+    /// <remarks>
+    /// Built once and kept: a typeface is a native object, and creating one
+    /// per particle per frame meant dozens of native allocations per second
+    /// for a decoration nobody looks at closely.
+    /// </remarks>
+    private static readonly SKTypeface ParticleTypeface =
+        SKTypeface.FromFamilyName(
+            "Segoe UI",
+            SKFontStyleWeight.Bold,
+            SKFontStyleWidth.Normal,
+            SKFontStyleSlant.Upright) ?? SKTypeface.Default;
+
     private static void DrawTextParticle(SKCanvas canvas, string text, Particle particle, SKColor color)
     {
         using var paint = new SKPaint
@@ -298,7 +313,7 @@ public sealed class PetRenderer : IDisposable
             Color = color,
             IsAntialias = true,
             TextSize = ParticleGeometry.TextSizeFor(particle.Type, particle),
-            Typeface = SKTypeface.FromFamilyName("Segoe UI", SKFontStyleWeight.Bold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright),
+            Typeface = ParticleTypeface,
             TextAlign = SKTextAlign.Center,
         };
 

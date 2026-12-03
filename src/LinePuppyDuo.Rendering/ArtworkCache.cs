@@ -60,13 +60,32 @@ public static class DesignSpace
 /// The Android version keeps an 8 MB <c>LruCache</c> keyed by
 /// "character@targetPx"; there are only two characters, so a dictionary with
 /// the same key is enough.
+/// <para>
+/// The key contains the pixel height, and that height follows the size of the
+/// window - so every size the user drags the slider through is a new key. The
+/// cache therefore evicts the least recently used entry once it is full,
+/// exactly like the Android <c>LruCache</c>. Without that the cache would grow
+/// without any bound (one full size bitmap per size the pet ever had) and the
+/// process would run out of memory after a while.
+/// </para>
 /// </remarks>
 public sealed class ArtworkCache : IDisposable
 {
     private const string MalteseAsset = "puppy_maltese.png";
     private const string RetrieverAsset = "puppy_retriever.png";
 
+    /// <summary>
+    /// How many bitmaps the cache holds at most.
+    /// </summary>
+    /// <remarks>
+    /// Two characters times a handful of sizes is enough; the rest is only
+    /// there so that a slider drag does not evict the size that is going to be
+    /// needed again a moment later.
+    /// </remarks>
+    public const int MaxEntries = 16;
+
     private readonly Dictionary<string, SKBitmap> _cache = new(StringComparer.Ordinal);
+    private readonly LinkedList<string> _usage = new();
     private readonly object _lock = new();
 
     /// <summary>Maps a character to the resource name of its artwork.</summary>
@@ -94,6 +113,7 @@ public sealed class ArtworkCache : IDisposable
         {
             if (_cache.TryGetValue(key, out var cached) && !cached.IsNull)
             {
+                Touch(key);
                 return cached;
             }
         }
@@ -108,6 +128,7 @@ public sealed class ArtworkCache : IDisposable
                 // Its bitmap stays in the cache, so ours has to go - otherwise
                 // the loser's native pixels would leak.
                 bitmap.Dispose();
+                Touch(key);
                 return raced;
             }
 
@@ -115,9 +136,43 @@ public sealed class ArtworkCache : IDisposable
             // here), so it is dropped instead of being disposed a second time.
             _cache.Remove(key);
             _cache[key] = bitmap;
+            _usage.Remove(key);
+            _usage.AddFirst(key);
+
+            EvictOverflow();
         }
 
         return bitmap;
+    }
+
+    /// <summary>
+    /// Marks a key as the most recently used one.
+    /// </summary>
+    private void Touch(string key)
+    {
+        _usage.Remove(key);
+        _usage.AddFirst(key);
+    }
+
+    /// <summary>
+    /// Releases the least recently used entries once the cache is full.
+    /// </summary>
+    /// <remarks>
+    /// Only the render thread reads the artwork, and it holds a bitmap for the
+    /// duration of one frame. The eviction happens inside that same thread
+    /// while it asks for a bitmap, so an evicted bitmap is never the one that
+    /// is being drawn right now.
+    /// </remarks>
+    private void EvictOverflow()
+    {
+        while (_cache.Count > MaxEntries && _usage.Last is { } oldest)
+        {
+            _usage.RemoveLast();
+            if (_cache.Remove(oldest.Value, out var evicted))
+            {
+                evicted.Dispose();
+            }
+        }
     }
 
     /// <summary>
@@ -144,6 +199,7 @@ public sealed class ArtworkCache : IDisposable
                 // The ownership moves to the caller, so the entry is removed:
                 // the cache must not dispose the bitmap a second time.
                 _cache.Remove(key);
+                _usage.Remove(key);
                 return cached;
             }
         }
@@ -173,6 +229,7 @@ public sealed class ArtworkCache : IDisposable
     private static SKBitmap Load(PuppyCharacter character, int targetHeightPx)
     {
         SKBitmap? source = null;
+        SKBitmap? target = null;
         try
         {
             using var stream = ResourceLoader.OpenAsset(AssetNameFor(character));
@@ -190,7 +247,7 @@ public sealed class ArtworkCache : IDisposable
             var height = Math.Max(1, targetHeightPx);
             var width = Math.Max(1, (int)Math.Round(source.Width * (double)height / source.Height));
 
-            var target = new SKBitmap(
+            target = new SKBitmap(
                 new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
 
             using (var canvas = new SKCanvas(target))
@@ -205,7 +262,9 @@ public sealed class ArtworkCache : IDisposable
                 canvas.DrawImage(image, new SKRect(0, 0, width, height), paint);
             }
 
-            return target;
+            var result = target;
+            target = null;
+            return result;
         }
         catch (Exception)
         {
@@ -213,6 +272,9 @@ public sealed class ArtworkCache : IDisposable
         }
         finally
         {
+            // The half-built bitmap has to go, otherwise a failed decode would
+            // leak its native pixels.
+            target?.Dispose();
             source?.Dispose();
         }
     }
@@ -231,6 +293,7 @@ public sealed class ArtworkCache : IDisposable
             }
 
             _cache.Clear();
+            _usage.Clear();
         }
     }
 

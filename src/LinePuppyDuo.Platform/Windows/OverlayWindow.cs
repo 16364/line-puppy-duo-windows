@@ -51,19 +51,26 @@ public sealed class OverlayWindow : IDisposable
 
     /// <summary>Milliseconds between timer ticks. The frame callback decides
     /// how many ticks make up one rendered frame.</summary>
-    private const int TimerPeriodMs = 1;
+    /// <remarks>
+    /// The timer used to fire every millisecond and the frame callback drew
+    /// every sixth tick. That meant a thousand wake-ups per second on every
+    /// overlay thread - and there are three of them - just to produce sixty
+    /// frames. The wake-ups are not free: the threads ran at an elevated
+    /// priority, so they took the CPU away from the WPF UI thread, and the
+    /// control panel stopped answering.
+    /// </remarks>
+    private const int TimerPeriodMs = 16;
 
     /// <summary>
     /// How many timer ticks make up one rendered frame.
     /// </summary>
     /// <remarks>
-    /// The timer fires every millisecond, but rendering at 1000 frames per
-    /// second would keep a CPU core busy and ask the desktop compositor to
-    /// composite the overlay just as often. Six ticks give roughly 60 frames
-    /// per second, which is what the Android original gets from
-    /// <c>Choreographer</c> and what the eye needs anyway.
+    /// One tick per frame: the timer already runs at the frame rate, so the
+    /// counter would only add work. Sixty frames per second is what the
+    /// Android original gets from <c>Choreographer</c> and what the eye needs
+    /// anyway.
     /// </remarks>
-    private const int FrameIntervalTicks = 6;
+    private const int FrameIntervalTicks = 1;
 
     private static readonly object ClassLock = new();
     private static bool _classRegistered;
@@ -101,6 +108,34 @@ public sealed class OverlayWindow : IDisposable
     private int _frameIntervalTicks = FrameIntervalTicks;
     private long _tickCounter;
 
+    /// <summary>
+    /// True while the window is on screen. Written on the render thread, so it
+    /// may only be read from there.
+    /// </summary>
+    private bool _isVisible;
+
+    /// <summary>
+    /// True while the frame callback is running.
+    /// </summary>
+    /// <remarks>
+    /// The callback writes into the pixel buffer it was handed, so that buffer
+    /// has to stay alive for the whole callback. A resize frees the old buffer,
+    /// so a resize that arrives while a frame is being drawn is deferred until
+    /// the frame is over - see <see cref="ResizeNow"/>.
+    /// </remarks>
+    private bool _inFrame;
+
+    /// <summary>
+    /// A resize that was requested while a frame callback was running.
+    /// </summary>
+    private int _pendingResizeWidth;
+
+    /// <summary>A resize that was requested while a frame callback was running.</summary>
+    private int _pendingResizeHeight;
+
+    /// <summary>True when a deferred resize is waiting to be applied.</summary>
+    private bool _resizePending;
+
     public OverlayWindow(string title, int pixelWidth, int pixelHeight)
     {
         _title = title;
@@ -111,6 +146,15 @@ public sealed class OverlayWindow : IDisposable
 
     /// <summary>The native window handle. Valid after <see cref="Start"/> returns.</summary>
     public IntPtr Handle => _window;
+
+    /// <summary>
+    /// True while the window is on screen.
+    /// </summary>
+    /// <remarks>
+    /// The flag is written on the render thread (that is where
+    /// <see cref="SetVisible"/> runs), so it may only be read from there.
+    /// </remarks>
+    public bool IsVisible => _isVisible;
 
     public int PixelWidth => _pixelWidth;
 
@@ -150,7 +194,11 @@ public sealed class OverlayWindow : IDisposable
         {
             IsBackground = true,
             Name = "LinePuppyDuo Overlay",
-            Priority = ThreadPriority.AboveNormal,
+
+            // Normal, not AboveNormal: the WPF UI thread shares the machine
+            // with three overlay threads, and the panel has to stay responsive
+            // even while the pet animates.
+            Priority = ThreadPriority.Normal,
         };
         _thread.Start();
         _started.Wait();
@@ -258,7 +306,11 @@ public sealed class OverlayWindow : IDisposable
 
     /// <summary>Shows or hides the window without stealing focus.</summary>
     public void SetVisible(bool visible) =>
-        Post(() => NativeMethods.ShowWindow(_window, visible ? NativeMethods.SW_SHOWNOACTIVATE : NativeMethods.SW_HIDE));
+        Post(() =>
+        {
+            _isVisible = visible;
+            NativeMethods.ShowWindow(_window, visible ? NativeMethods.SW_SHOWNOACTIVATE : NativeMethods.SW_HIDE);
+        });
 
     /// <summary>
     /// Sets the opacity of the whole window, 0..255.
@@ -287,12 +339,29 @@ public sealed class OverlayWindow : IDisposable
     /// asynchronous <see cref="Resize"/> would leave the old buffer in place
     /// for one more frame, and a copy sized for the new window would then run
     /// past the end of the old buffer.
+    /// <para>
+    /// A resize that arrives <em>while a frame is being drawn</em> is deferred
+    /// to the end of the frame. The frame callback is writing into the pixel
+    /// buffer at that moment; freeing it under the callback's feet would leave
+    /// the callback with a dangling pointer, and the copy that follows would
+    /// write into freed memory. That corrupts the GDI heap and the CLR
+    /// reports it as an internal error (0x80131506) - the "闪退" that used to
+    /// happen whenever the size slider was dragged.
+    /// </para>
     /// </remarks>
     public void ResizeNow(int pixelWidth, int pixelHeight)
     {
         if (Environment.CurrentManagedThreadId != _renderThreadId)
         {
             Resize(pixelWidth, pixelHeight);
+            return;
+        }
+
+        if (_inFrame)
+        {
+            _pendingResizeWidth = Math.Max(1, pixelWidth);
+            _pendingResizeHeight = Math.Max(1, pixelHeight);
+            _resizePending = true;
             return;
         }
 
@@ -331,7 +400,11 @@ public sealed class OverlayWindow : IDisposable
             return;
         }
 
-        var joined = thread.Join(TimeSpan.FromSeconds(2));
+        // The render thread stops within a millisecond of the WM_QUIT, so one
+        // second is a generous upper bound. The caller is usually the UI
+        // thread, and three overlays times a long timeout would block it for
+        // long enough for Windows to declare the application hung.
+        var joined = thread.Join(TimeSpan.FromSeconds(1));
 
         // The render thread sets the start event again when it finishes. If it
         // did not stop in time, disposing the event now would make that Set()
@@ -508,7 +581,27 @@ public sealed class OverlayWindow : IDisposable
 
         try
         {
-            _onFrame?.Invoke(_dibBits, _stride);
+            // The frame callback is only called with a live pixel buffer. If the
+            // buffer could not be created there is nothing to draw into, and
+            // handing a null pointer to the callback would turn a failed
+            // allocation into an access violation.
+            if (_dibBits != Null)
+            {
+                _inFrame = true;
+                try
+                {
+                    _onFrame?.Invoke(_dibBits, _stride);
+                }
+                finally
+                {
+                    _inFrame = false;
+                }
+            }
+
+            // A resize that was requested during the frame is applied now, when
+            // it can no longer invalidate the buffer the callback was using.
+            ApplyPendingResize();
+
             Present();
         }
         catch (Exception exception)
@@ -518,9 +611,40 @@ public sealed class OverlayWindow : IDisposable
         }
     }
 
+    /// <summary>
+    /// Applies a resize that was deferred because a frame was being drawn.
+    /// </summary>
+    private void ApplyPendingResize()
+    {
+        if (!_resizePending)
+        {
+            return;
+        }
+
+        _resizePending = false;
+
+        var width = _pendingResizeWidth;
+        var height = _pendingResizeHeight;
+        _pendingResizeWidth = 0;
+        _pendingResizeHeight = 0;
+
+        ResizeCore(width, height);
+    }
+
     private void Present()
     {
         if (_window == Null || _dibBits == Null)
+        {
+            return;
+        }
+
+        // A hidden window must not be presented. UpdateLayeredWindow uploads
+        // the whole pixel buffer to the desktop compositor, and the radial
+        // menu's buffer is the size of the whole screen: doing that sixty
+        // times a second for a window nobody can see kept the compositor busy,
+        // and the whole desktop - including this application's own panel -
+        // stopped keeping up.
+        if (!_isVisible)
         {
             return;
         }
@@ -611,11 +735,39 @@ public sealed class OverlayWindow : IDisposable
             return;
         }
 
+        // The new buffer is built *before* the old one is released. If the
+        // allocation fails (a huge bubble, a machine that is out of memory)
+        // the window keeps the buffer it already has: releasing first would
+        // leave the window without any pixel buffer, and the next frame would
+        // copy the picture into a null pointer - an access violation that the
+        // CLR reports as an internal error.
+        if (!TryCreatePixelBuffer(pixelWidth, pixelHeight, out var bitmap, out var bits, out _))
+        {
+            OverlayLog.Write(
+                $"CreateDIBSection failed for {pixelWidth}x{pixelHeight}: {Marshal.GetLastWin32Error()}");
+            return;
+        }
+
+        var oldBitmap = _dibBitmap;
+
+        _dibBitmap = bitmap;
+        _dibBits = bits;
+        // _previousBitmap is the object the memory DC held before the first
+        // DIB was selected into it. It is what ReleasePixelBuffer must restore;
+        // overwriting it with the *previous DIB* (the value SelectObject returns
+        // while creating the new one) made cleanup select a deleted handle and
+        // left the DC showing the wrong surface after a resize.
         _pixelWidth = pixelWidth;
         _pixelHeight = pixelHeight;
+        _stride = pixelWidth * 4;
 
-        ReleasePixelBuffer();
-        CreatePixelBuffer(pixelWidth, pixelHeight);
+        // SelectObject already deselected the old DIB, so it is safe to free it
+        // now. Do not select it (or the DC's original object) back in: the new
+        // DIB has to stay selected for UpdateLayeredWindow to present it.
+        if (oldBitmap != Null)
+        {
+            NativeMethods.DeleteObject(oldBitmap);
+        }
 
         NativeMethods.SetWindowPos(
             _window,
@@ -627,8 +779,25 @@ public sealed class OverlayWindow : IDisposable
             NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOZORDER);
     }
 
-    private void CreatePixelBuffer(int width, int height)
+    /// <summary>
+    /// Creates the DIB the window draws into and selects it into the memory
+    /// device context.
+    /// </summary>
+    /// <returns>
+    /// True on success. On failure nothing was allocated and the caller keeps
+    /// its current buffer.
+    /// </returns>
+    private bool TryCreatePixelBuffer(
+        int width,
+        int height,
+        out IntPtr bitmap,
+        out IntPtr bits,
+        out IntPtr previous)
     {
+        bitmap = Null;
+        bits = Null;
+        previous = Null;
+
         var info = new NativeMethods.BITMAPINFO
         {
             biSize = (uint)Marshal.SizeOf<NativeMethods.BITMAPINFO>(),
@@ -640,21 +809,35 @@ public sealed class OverlayWindow : IDisposable
             biSizeImage = (uint)(width * height * 4),
         };
 
-        _dibBitmap = NativeMethods.CreateDIBSection(
+        bitmap = NativeMethods.CreateDIBSection(
             _screenDc,
             ref info,
             NativeMethods.DIB_RGB_COLORS,
-            out _dibBits,
+            out bits,
             Null,
             0);
 
-        if (_dibBitmap == Null)
+        if (bitmap == Null)
+        {
+            bits = Null;
+            return false;
+        }
+
+        previous = NativeMethods.SelectObject(_memoryDc, bitmap);
+        return true;
+    }
+
+    private void CreatePixelBuffer(int width, int height)
+    {
+        if (!TryCreatePixelBuffer(width, height, out var bitmap, out var bits, out var previous))
         {
             throw new InvalidOperationException(
                 $"CreateDIBSection failed with Win32 error {Marshal.GetLastWin32Error()}.");
         }
 
-        _previousBitmap = NativeMethods.SelectObject(_memoryDc, _dibBitmap);
+        _dibBitmap = bitmap;
+        _dibBits = bits;
+        _previousBitmap = previous;
         _stride = width * 4;
     }
 

@@ -16,6 +16,12 @@ namespace LinePuppyDuo.App;
 /// <c>PuppySuccessSurfaceBrush</c>; looking them up in XAML keeps the palette
 /// in one place (<c>MainWindow.xaml</c>) instead of duplicating colours in C#.
 /// A missing key yields the fallback brush instead of an exception.
+/// <para>
+/// The palette lives in the <em>window's</em> resource dictionary, so the
+/// window has to be searched as well - looking only at the application
+/// resources found nothing and turned every one of those elements into an
+/// invisible, transparent one.
+/// </para>
 /// </remarks>
 public sealed class BrushKeyConverter : IValueConverter
 {
@@ -30,11 +36,26 @@ public sealed class BrushKeyConverter : IValueConverter
                 return brush;
             }
 
-            if (parameter is string fallbackKey &&
-                TryFind(app.Resources, fallbackKey, out var fallback) &&
-                fallback is not null)
+            // The palette is defined by the control panel window.
+            var window = app.MainWindow;
+            if (window is not null && TryFind(window.Resources, key!, out var windowBrush) && windowBrush is not null)
             {
-                return fallback;
+                return windowBrush;
+            }
+
+            if (parameter is string fallbackKey)
+            {
+                if (TryFind(app.Resources, fallbackKey, out var fallback) && fallback is not null)
+                {
+                    return fallback;
+                }
+
+                if (window is not null &&
+                    TryFind(window.Resources, fallbackKey, out var windowFallback) &&
+                    windowFallback is not null)
+                {
+                    return windowFallback;
+                }
             }
         }
 
