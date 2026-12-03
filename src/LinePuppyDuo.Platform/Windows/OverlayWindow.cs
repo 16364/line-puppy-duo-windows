@@ -1,0 +1,802 @@
+using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
+using LinePuppyDuo.Platform.Diagnostics;
+
+namespace LinePuppyDuo.Platform.Windows;
+
+/// <summary>
+/// Pointer position in window-local physical pixels.
+/// </summary>
+public readonly struct PointerEventArgs
+{
+    public PointerEventArgs(int x, int y)
+    {
+        X = x;
+        Y = y;
+    }
+
+    public int X { get; }
+
+    public int Y { get; }
+}
+
+/// <summary>
+/// A topmost, click-through, per-pixel transparent overlay window.
+///
+/// This is the Windows counterpart of Android's
+/// <c>TYPE_APPLICATION_OVERLAY</c> window plus <c>FLAG_NOT_FOCUSABLE</c>.
+///
+/// Why a raw Win32 layered window instead of a WPF window with
+/// <c>AllowsTransparency="True"</c>:
+/// <list type="bullet">
+///   <item>
+///     A layered window built with <c>UpdateLayeredWindow</c> lets the mouse
+///     messages fall through the pixels whose alpha is zero - the transparent
+///     margin around the sprite must not swallow clicks meant for the
+///     application underneath. A WPF transparent window does not do that.
+///   </item>
+///   <item>
+///     The window must never take focus away from the user's application.
+///     <c>WS_EX_NOACTIVATE</c> guarantees that.
+///   </item>
+///   <item>
+///     The overlay has to keep animating at 60fps even while the WPF UI thread
+///     is busy, so it lives on its own thread with its own message loop.
+///   </item>
+/// </list>
+/// </summary>
+public sealed class OverlayWindow : IDisposable
+{
+    private const string WindowClassName = "LinePuppyDuoOverlayWindow";
+
+    /// <summary>Milliseconds between timer ticks. The frame callback decides
+    /// how many ticks make up one rendered frame.</summary>
+    private const int TimerPeriodMs = 1;
+
+    /// <summary>
+    /// How many timer ticks make up one rendered frame.
+    /// </summary>
+    /// <remarks>
+    /// The timer fires every millisecond, but rendering at 1000 frames per
+    /// second would keep a CPU core busy and ask the desktop compositor to
+    /// composite the overlay just as often. Six ticks give roughly 60 frames
+    /// per second, which is what the Android original gets from
+    /// <c>Choreographer</c> and what the eye needs anyway.
+    /// </remarks>
+    private const int FrameIntervalTicks = 6;
+
+    private static readonly object ClassLock = new();
+    private static bool _classRegistered;
+    private static readonly IntPtr Null = IntPtr.Zero;
+
+    // Rooted for the process lifetime: the window procedure is a delegate and
+    // the CLR must never collect it while Win32 still owns the pointer.
+    private static readonly NativeWindowProc WindowProcedure = OnWindowMessage;
+
+    private static readonly ConcurrentDictionary<IntPtr, OverlayWindow> Instances = new();
+
+    private readonly ConcurrentQueue<Action> _commands = new();
+    private readonly ManualResetEventSlim _started = new(false);
+    private readonly string _title;
+
+    private Thread? _thread;
+    private IntPtr _window;
+    private IntPtr _screenDc;
+    private IntPtr _memoryDc;
+    private IntPtr _dibBitmap;
+    private IntPtr _previousBitmap;
+    private IntPtr _dibBits;
+    private IntPtr _timer;
+    private int _pixelWidth;
+    private int _pixelHeight;
+    private int _stride;
+    private int _windowX;
+    private int _windowY;
+    private volatile bool _running;
+    private Action<IntPtr, int>? _onFrame;
+    private Exception? _startupError;
+    private bool _presentErrorLogged;
+    private byte _constantAlpha = 255;
+    private int _renderThreadId;
+    private int _frameIntervalTicks = FrameIntervalTicks;
+    private long _tickCounter;
+
+    public OverlayWindow(string title, int pixelWidth, int pixelHeight)
+    {
+        _title = title;
+        _pixelWidth = Math.Max(1, pixelWidth);
+        _pixelHeight = Math.Max(1, pixelHeight);
+        _stride = _pixelWidth * 4;
+    }
+
+    /// <summary>The native window handle. Valid after <see cref="Start"/> returns.</summary>
+    public IntPtr Handle => _window;
+
+    public int PixelWidth => _pixelWidth;
+
+    public int PixelHeight => _pixelHeight;
+
+    /// <summary>Raised on the render thread when the left button goes down.</summary>
+    public event Action<PointerEventArgs>? PointerPressed;
+
+    /// <summary>Raised on the render thread when the mouse moves.</summary>
+    public event Action<PointerEventArgs>? PointerMoved;
+
+    /// <summary>Raised on the render thread when the left button goes up.</summary>
+    public event Action<PointerEventArgs>? PointerReleased;
+
+    /// <summary>Raised on the render thread on a double click.</summary>
+    public event Action? DoubleClicked;
+
+    /// <summary>Raised on the render thread on a right click.</summary>
+    public event Action? ContextRequested;
+
+    /// <summary>
+    /// Starts the render thread, creates the window and enters the message
+    /// loop. <paramref name="onFrame"/> is invoked on the render thread with
+    /// the address of the BGRA premultiplied pixel buffer and its stride; the
+    /// buffer is presented to the screen right after the callback returns.
+    /// </summary>
+    public void Start(Action<IntPtr, int> onFrame)
+    {
+        if (_thread is not null)
+        {
+            throw new InvalidOperationException("The overlay has already been started.");
+        }
+
+        _onFrame = onFrame;
+        _running = true;
+        _thread = new Thread(RenderLoop)
+        {
+            IsBackground = true,
+            Name = "LinePuppyDuo Overlay",
+            Priority = ThreadPriority.AboveNormal,
+        };
+        _thread.Start();
+        _started.Wait();
+
+        // The render loop swallows its own exceptions so a crashing frame
+        // cannot take the process down, but a failure during start-up has to
+        // reach the caller - otherwise the overlay silently never appears.
+        if (_startupError is not null)
+        {
+            throw new InvalidOperationException("The overlay window could not be created.", _startupError);
+        }
+    }
+
+    /// <summary>Queues work that runs on the render thread.</summary>
+    /// <remarks>
+    /// Nothing is queued after the window has been disposed: the render thread
+    /// is gone and the queue would only grow.
+    /// </remarks>
+    public void Post(Action action)
+    {
+        if (!_running)
+        {
+            return;
+        }
+
+        _commands.Enqueue(action);
+    }
+
+    /// <summary>Moves the window, in physical screen pixels.</summary>
+    public void MoveTo(int x, int y) => Post(() => SetPosition(x, y));
+
+    /// <summary>
+    /// The current position of the window on the virtual desktop, in physical
+    /// pixels.
+    /// </summary>
+    public (int X, int Y) Position
+    {
+        get
+        {
+            var position = (0, 0);
+            Post(() =>
+            {
+                if (NativeMethods.GetWindowRect(_window, out var rect))
+                {
+                    position = (rect.Left, rect.Top);
+                }
+            });
+
+            // Post() is asynchronous, so the value is only filled in when the
+            // render thread got to it. Reading it back is therefore only
+            // reliable when the caller waits for the queue - which is why the
+            // pet tracks its own position instead.
+            return position;
+        }
+    }
+
+    /// <summary>
+    /// Captures the mouse so that the window keeps receiving the move and
+    /// release messages after the cursor leaves it.
+    /// </summary>
+    /// <remarks>
+    /// This is what makes dragging the pet possible: without the capture the
+    /// pet would stop following the cursor as soon as it moved faster than
+    /// the window.
+    /// </remarks>
+    public void CapturePointer()
+    {
+        // The capture has to be taken *now*: when the call comes from the
+        // render thread (which is the case for a mouse-down handler) an
+        // asynchronous post would let the cursor move away before the capture
+        // was in place, and the drag would never start.
+        if (Environment.CurrentManagedThreadId == _renderThreadId)
+        {
+            NativeMethods.SetCapture(_window);
+            return;
+        }
+
+        Post(() => NativeMethods.SetCapture(_window));
+    }
+
+    /// <summary>Releases the mouse capture.</summary>
+    public void ReleasePointer()
+    {
+        if (Environment.CurrentManagedThreadId == _renderThreadId)
+        {
+            NativeMethods.ReleaseCapture();
+            return;
+        }
+
+        Post(() => NativeMethods.ReleaseCapture());
+    }
+
+    /// <summary>
+    /// The cursor position on the virtual desktop, in physical pixels.
+    /// </summary>
+    public static (int X, int Y) CursorPosition()
+    {
+        if (NativeMethods.GetCursorPos(out var point))
+        {
+            return (point.X, point.Y);
+        }
+
+        return (0, 0);
+    }
+
+    /// <summary>Shows or hides the window without stealing focus.</summary>
+    public void SetVisible(bool visible) =>
+        Post(() => NativeMethods.ShowWindow(_window, visible ? NativeMethods.SW_SHOWNOACTIVATE : NativeMethods.SW_HIDE));
+
+    /// <summary>
+    /// Sets the opacity of the whole window, 0..255.
+    /// </summary>
+    /// <remarks>
+    /// Applied through <c>UpdateLayeredWindow</c>'s <c>SourceConstantAlpha</c>,
+    /// which multiplies every pixel's own alpha. This is the Windows
+    /// counterpart of Android's <c>LayoutParams.alpha</c> on the overlay
+    /// window.
+    /// </remarks>
+    public void SetAlpha(byte alpha) => Post(() => _constantAlpha = alpha);
+
+    /// <summary>
+    /// Resizes the window. The pixel buffer is recreated, so it may only be
+    /// called from the render thread (use <see cref="Post"/> otherwise).
+    /// </summary>
+    public void Resize(int pixelWidth, int pixelHeight) => Post(() => ResizeCore(pixelWidth, pixelHeight));
+
+    /// <summary>
+    /// Resizes the window immediately, on the calling thread.
+    /// </summary>
+    /// <remarks>
+    /// <b>Render thread only.</b> Use this when the caller is already on the
+    /// render thread and needs the new size to be effective immediately - for
+    /// example right before a frame is copied into the pixel buffer. The
+    /// asynchronous <see cref="Resize"/> would leave the old buffer in place
+    /// for one more frame, and a copy sized for the new window would then run
+    /// past the end of the old buffer.
+    /// </remarks>
+    public void ResizeNow(int pixelWidth, int pixelHeight)
+    {
+        if (Environment.CurrentManagedThreadId != _renderThreadId)
+        {
+            Resize(pixelWidth, pixelHeight);
+            return;
+        }
+
+        ResizeCore(pixelWidth, pixelHeight);
+    }
+
+    /// <summary>Windows scale factor (1.0 = 100%) for the monitor the window is on.</summary>
+    public double DpiScale
+    {
+        get
+        {
+            var dpi = NativeMethods.GetDpiForWindow(_window);
+            return dpi == 0 ? 1.0 : dpi / 96.0;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (!_running)
+        {
+            return;
+        }
+
+        _running = false;
+
+        // Wake the message loop up.
+        var window = Volatile.Read(ref _window);
+        if (window != Null)
+        {
+            NativeMethods.PostMessage(window, NativeMethods.WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        var thread = _thread;
+        if (thread is null)
+        {
+            return;
+        }
+
+        var joined = thread.Join(TimeSpan.FromSeconds(2));
+
+        // The render thread sets the start event again when it finishes. If it
+        // did not stop in time, disposing the event now would make that Set()
+        // throw - and an exception on a background thread terminates the whole
+        // process. Leaving the event alone is harmless: it only holds a kernel
+        // handle that the finalizer will release.
+        if (!joined && thread.IsAlive)
+        {
+            Diagnostics.OverlayLog.Write(
+                "overlay: the render thread did not stop within the timeout");
+            return;
+        }
+
+        _thread = null;
+        _started.Dispose();
+    }
+
+    // ---- Render thread ---------------------------------------------------
+
+    private void RenderLoop()
+    {
+        try
+        {
+            _renderThreadId = Environment.CurrentManagedThreadId;
+            EnsureWindowClassRegistered();
+
+            var module = NativeMethods.GetModuleHandle(null);
+            _window = NativeMethods.CreateWindowEx(
+                NativeMethods.WS_EX_LAYERED
+                | NativeMethods.WS_EX_TOOLWINDOW
+                | NativeMethods.WS_EX_NOACTIVATE
+                | NativeMethods.WS_EX_TOPMOST,
+                WindowClassName,
+                _title,
+                NativeMethods.WS_POPUP,
+                0,
+                0,
+                _pixelWidth,
+                _pixelHeight,
+                Null,
+                Null,
+                module,
+                Null);
+
+            if (_window == Null)
+            {
+                throw new InvalidOperationException(
+                    $"CreateWindowEx failed with Win32 error {Marshal.GetLastWin32Error()}.");
+            }
+
+            Instances[_window] = this;
+            OverlayLog.Write($"window created: 0x{_window.ToInt64():X}, size {_pixelWidth}x{_pixelHeight}");
+
+            _screenDc = NativeMethods.GetDC(Null);
+            _memoryDc = NativeMethods.CreateCompatibleDC(_screenDc);
+            CreatePixelBuffer(_pixelWidth, _pixelHeight);
+
+            _timer = NativeMethods.CreateWaitableTimerEx(
+                Null,
+                null,
+                NativeMethods.CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                NativeMethods.TIMER_ALL_ACCESS);
+
+            if (_timer == Null)
+            {
+                // Older Windows: fall back to the default timer resolution.
+                _timer = NativeMethods.CreateWaitableTimerEx(
+                    Null, null, 0, NativeMethods.TIMER_ALL_ACCESS);
+            }
+
+            if (_timer == Null)
+            {
+                OverlayLog.Write("waitable timer unavailable, falling back to a 1 ms sleep loop");
+            }
+            else
+            {
+                var due = -10000L; // relative, 100ns units -> 1 ms
+                if (!NativeMethods.SetWaitableTimer(_timer, ref due, TimerPeriodMs, Null, Null, false))
+                {
+                    OverlayLog.Write($"SetWaitableTimer failed: {Marshal.GetLastWin32Error()}");
+                }
+            }
+
+            _started.Set();
+
+            if (_timer == Null)
+            {
+                RunFallbackLoop();
+                return;
+            }
+
+            var handles = new[] { _timer };
+            while (true)
+            {
+                DrainMessages();
+                DrainCommands();
+
+                if (!_running)
+                {
+                    break;
+                }
+
+                var result = NativeMethods.MsgWaitForMultipleObjects(
+                    1,
+                    handles,
+                    false,
+                    NativeMethods.INFINITE,
+                    NativeMethods.QS_ALLINPUT);
+
+                if (result == NativeMethods.WAIT_OBJECT_0)
+                {
+                    OnTimerTick();
+                }
+                else if (result == NativeMethods.WAIT_FAILED)
+                {
+                    OverlayLog.Write($"MsgWaitForMultipleObjects failed: {Marshal.GetLastWin32Error()}");
+                    break;
+                }
+            }
+
+            // Drain once more. The owners post their cleanup commands (which
+            // release the Skia bitmaps) right before disposing the window; if
+            // the loop broke out without running the queue, those commands
+            // would never run and every native bitmap would leak. The radial
+            // menu alone holds a full-screen bitmap - about 32 MB.
+            DrainCommands();
+        }
+        catch (Exception exception)
+        {
+            _startupError = exception;
+            OverlayLog.Write("render loop failed", exception);
+            System.Diagnostics.Debug.WriteLine($"Overlay render loop failed: {exception}");
+        }
+        finally
+        {
+            CleanupNativeResources();
+            _started.Set();
+        }
+    }
+
+    /// <summary>
+    /// Fallback frame pump for systems where a high-resolution waitable timer
+    /// cannot be created. Slightly less precise, but it keeps the overlay
+    /// alive.
+    /// </summary>
+    private void RunFallbackLoop()
+    {
+        while (true)
+        {
+            DrainMessages();
+            DrainCommands();
+
+            if (!_running)
+            {
+                break;
+            }
+
+            OnTimerTick();
+            Thread.Sleep(1);
+        }
+
+        DrainCommands();
+    }
+
+    private void OnTimerTick()
+    {
+        _tickCounter++;
+        if (_tickCounter < _frameIntervalTicks)
+        {
+            return;
+        }
+
+        _tickCounter = 0;
+
+        try
+        {
+            _onFrame?.Invoke(_dibBits, _stride);
+            Present();
+        }
+        catch (Exception exception)
+        {
+            OverlayLog.Write("frame failed", exception);
+            System.Diagnostics.Debug.WriteLine($"Overlay frame failed: {exception}");
+        }
+    }
+
+    private void Present()
+    {
+        if (_window == Null || _dibBits == Null)
+        {
+            return;
+        }
+
+        // NOTE: for UpdateLayeredWindow the destination point is the position
+        // of the layered window on the screen - not a draw offset. Passing
+        // (0,0) would drag the pet back to the top-left corner on every
+        // frame, so the current position has to be tracked here.
+        var destination = new NativeMethods.POINT(_windowX, _windowY);
+        var size = new NativeMethods.SIZE(_pixelWidth, _pixelHeight);
+        var source = new NativeMethods.POINT(0, 0);
+        var blend = new NativeMethods.BLENDFUNCTION
+        {
+            BlendOp = NativeMethods.AC_SRC_OVER,
+            BlendFlags = 0,
+            SourceConstantAlpha = _constantAlpha,
+            AlphaFormat = NativeMethods.AC_SRC_ALPHA,
+        };
+
+        if (!NativeMethods.UpdateLayeredWindow(
+                _window,
+                Null,
+                ref destination,
+                ref size,
+                _memoryDc,
+                ref source,
+                0,
+                ref blend,
+                NativeMethods.ULW_ALPHA)
+            && !_presentErrorLogged)
+        {
+            _presentErrorLogged = true;
+            OverlayLog.Write($"UpdateLayeredWindow failed: {Marshal.GetLastWin32Error()}");
+        }
+    }
+
+    private void DrainCommands()
+    {
+        while (_commands.TryDequeue(out var command))
+        {
+            try
+            {
+                command();
+            }
+            catch (Exception exception)
+            {
+                OverlayLog.Write("command failed", exception);
+                System.Diagnostics.Debug.WriteLine($"Overlay command failed: {exception}");
+            }
+        }
+    }
+
+    private void DrainMessages()
+    {
+        while (NativeMethods.PeekMessage(out var message, Null, 0, 0, NativeMethods.PM_REMOVE))
+        {
+            if (message.message == NativeMethods.WM_QUIT)
+            {
+                _running = false;
+                break;
+            }
+
+            NativeMethods.TranslateMessage(ref message);
+            NativeMethods.DispatchMessage(ref message);
+        }
+    }
+
+    private void SetPosition(int x, int y)
+    {
+        _windowX = x;
+        _windowY = y;
+        NativeMethods.SetWindowPos(
+            _window,
+            new IntPtr(-1), // HWND_TOPMOST
+            x,
+            y,
+            0,
+            0,
+            NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOZORDER);
+    }
+
+    private void ResizeCore(int pixelWidth, int pixelHeight)
+    {
+        pixelWidth = Math.Max(1, pixelWidth);
+        pixelHeight = Math.Max(1, pixelHeight);
+        if (pixelWidth == _pixelWidth && pixelHeight == _pixelHeight)
+        {
+            return;
+        }
+
+        _pixelWidth = pixelWidth;
+        _pixelHeight = pixelHeight;
+
+        ReleasePixelBuffer();
+        CreatePixelBuffer(pixelWidth, pixelHeight);
+
+        NativeMethods.SetWindowPos(
+            _window,
+            new IntPtr(-1),
+            0,
+            0,
+            pixelWidth,
+            pixelHeight,
+            NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOZORDER);
+    }
+
+    private void CreatePixelBuffer(int width, int height)
+    {
+        var info = new NativeMethods.BITMAPINFO
+        {
+            biSize = (uint)Marshal.SizeOf<NativeMethods.BITMAPINFO>(),
+            biWidth = width,
+            biHeight = -height, // negative height -> top-down DIB
+            biPlanes = 1,
+            biBitCount = 32,
+            biCompression = NativeMethods.BI_RGB,
+            biSizeImage = (uint)(width * height * 4),
+        };
+
+        _dibBitmap = NativeMethods.CreateDIBSection(
+            _screenDc,
+            ref info,
+            NativeMethods.DIB_RGB_COLORS,
+            out _dibBits,
+            Null,
+            0);
+
+        if (_dibBitmap == Null)
+        {
+            throw new InvalidOperationException(
+                $"CreateDIBSection failed with Win32 error {Marshal.GetLastWin32Error()}.");
+        }
+
+        _previousBitmap = NativeMethods.SelectObject(_memoryDc, _dibBitmap);
+        _stride = width * 4;
+    }
+
+    private void ReleasePixelBuffer()
+    {
+        if (_memoryDc != Null && _previousBitmap != Null)
+        {
+            NativeMethods.SelectObject(_memoryDc, _previousBitmap);
+            _previousBitmap = Null;
+        }
+
+        if (_dibBitmap != Null)
+        {
+            NativeMethods.DeleteObject(_dibBitmap);
+            _dibBitmap = Null;
+            _dibBits = Null;
+        }
+    }
+
+    private void CleanupNativeResources()
+    {
+        if (_timer != Null)
+        {
+            NativeMethods.CancelWaitableTimer(_timer);
+            NativeMethods.CloseHandle(_timer);
+            _timer = Null;
+        }
+
+        if (_window != Null)
+        {
+            Instances.TryRemove(_window, out _);
+            NativeMethods.DestroyWindow(_window);
+            _window = Null;
+        }
+
+        ReleasePixelBuffer();
+
+        if (_memoryDc != Null)
+        {
+            NativeMethods.DeleteDC(_memoryDc);
+            _memoryDc = Null;
+        }
+
+        if (_screenDc != Null)
+        {
+            NativeMethods.ReleaseDC(Null, _screenDc);
+            _screenDc = Null;
+        }
+    }
+
+    // ---- Window procedure -------------------------------------------------
+
+    private static IntPtr OnWindowMessage(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam)
+    {
+        if (!Instances.TryGetValue(hWnd, out var instance))
+        {
+            return NativeMethods.DefWindowProc(hWnd, message, wParam, lParam);
+        }
+
+        // An exception that escapes a native window procedure terminates the
+        // whole process - it does not go through the WPF exception handler.
+        // Every callback below is user code, so it is wrapped here.
+        try
+        {
+            switch (message)
+            {
+                case NativeMethods.WM_DESTROY:
+                    NativeMethods.PostQuitMessage(0);
+                    return IntPtr.Zero;
+
+                case NativeMethods.WM_LBUTTONDOWN:
+                    instance.PointerPressed?.Invoke(ToPoint(lParam));
+                    return IntPtr.Zero;
+
+                case NativeMethods.WM_LBUTTONUP:
+                    instance.PointerReleased?.Invoke(ToPoint(lParam));
+                    return IntPtr.Zero;
+
+                case NativeMethods.WM_LBUTTONDBLCLK:
+                    instance.DoubleClicked?.Invoke();
+                    return IntPtr.Zero;
+
+                case NativeMethods.WM_MOUSEMOVE:
+                    instance.PointerMoved?.Invoke(ToPoint(lParam));
+                    return IntPtr.Zero;
+
+                case NativeMethods.WM_RBUTTONUP:
+                    instance.ContextRequested?.Invoke();
+                    return IntPtr.Zero;
+
+                case NativeMethods.WM_NCHITTEST:
+                    // The layered window already lets clicks through the fully
+                    // transparent pixels, so the whole rectangle is client area.
+                    return new IntPtr(NativeMethods.HTCLIENT);
+
+                default:
+                    return NativeMethods.DefWindowProc(hWnd, message, wParam, lParam);
+            }
+        }
+        catch (Exception exception)
+        {
+            OverlayLog.Write("window procedure failed", exception);
+            return IntPtr.Zero;
+        }
+    }
+
+    private static PointerEventArgs ToPoint(IntPtr lParam)
+    {
+        var value = (int)lParam.ToInt64();
+        var x = (short)(value & 0xFFFF);
+        var y = (short)((value >> 16) & 0xFFFF);
+        return new PointerEventArgs(x, y);
+    }
+
+    private static void EnsureWindowClassRegistered()
+    {
+        lock (ClassLock)
+        {
+            if (_classRegistered)
+            {
+                return;
+            }
+
+            var module = NativeMethods.GetModuleHandle(null);
+            var windowClass = new NativeMethods.WNDCLASSEX
+            {
+                cbSize = (uint)Marshal.SizeOf<NativeMethods.WNDCLASSEX>(),
+                style = 0x0008, // CS_DBLCLKS - we want double click notifications
+                lpfnWndProc = Marshal.GetFunctionPointerForDelegate(WindowProcedure),
+                hInstance = module,
+                lpszClassName = WindowClassName,
+            };
+
+            if (NativeMethods.RegisterClassEx(ref windowClass) == 0)
+            {
+                throw new InvalidOperationException(
+                    $"RegisterClassEx failed with Win32 error {Marshal.GetLastWin32Error()}.");
+            }
+
+            _classRegistered = true;
+        }
+    }
+
+    private delegate IntPtr NativeWindowProc(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);
+}

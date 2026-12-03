@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows10.0.17763.0</TargetFramework>
+    <LangVersion>12</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>LinePuppyDuo.Smoke</RootNamespace>
+    <AssemblyName>OverlaySmoke</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LinePuppyDuo.Core\LinePuppyDuo.Core.csproj" />
+    <ProjectReference Include="..\..\src\LinePuppyDuo.Rendering\LinePuppyDuo.Rendering.csproj" />
+    <ProjectReference Include="..\..\src\LinePuppyDuo.Platform\LinePuppyDuo.Platform.csproj" />
+  </ItemGroup>
+
+</Project>

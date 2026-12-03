@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>12</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" Version="2.88.8" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="2.88.8" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LinePuppyDuo.Core\LinePuppyDuo.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\puppy_maltese.png" LogicalName="LinePuppyDuo.Rendering.Assets.puppy_maltese.png" />
+    <EmbeddedResource Include="Assets\puppy_retriever.png" LogicalName="LinePuppyDuo.Rendering.Assets.puppy_retriever.png" />
+  </ItemGroup>
+
+</Project>

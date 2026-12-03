@@ -1,0 +1,88 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: '同时发布到 Releases（仅打 tag 时）'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build & Test
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore
+        run: dotnet restore LinePuppyDuo.sln
+
+      - name: Unit tests
+        run: dotnet test LinePuppyDuo.sln -c Release --no-restore --nologo
+
+      - name: Build
+        run: dotnet build LinePuppyDuo.sln -c Release --no-restore --nologo
+
+      - name: Read version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/v}"
+          else
+            VERSION=$(grep -oP '(?<=<AssemblyVersion>)[^<]+' src/LinePuppyDuo.App/LinePuppyDuo.App.csproj || echo 0.6.0)
+          fi
+          SHORT_SHA=${GITHUB_SHA::7}
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "short_sha=$SHORT_SHA" >> $GITHUB_OUTPUT
+
+      - name: Publish self-contained build
+        run: |
+          dotnet publish src/LinePuppyDuo.App/LinePuppyDuo.App.csproj `
+            -c Release -r win-x64 --self-contained `
+            -p:PublishTrimmed=false `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -o dist/publish
+
+      - name: Collect the app into a zip
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/package | Out-Null
+          Copy-Item dist/publish/* dist/package/
+          Compress-Archive -Path dist/package/* -DestinationPath "dist/LinePuppyDuo-v${{ steps.version.outputs.version }}-win-x64.zip"
+
+      - name: Upload the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: line-puppy-duo-win-x64-${{ steps.version.outputs.short_sha }}
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true
+          fail_on_matched_files: true
