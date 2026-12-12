@@ -1,0 +1,267 @@
+{
+  "reports": [
+    {
+      "src": "D:\\gem\\LinePuppyDuo.Windows\\Unreal\\Tools\\_out\\rig\\SK_TanPuppy.glb",
+      "dest": "/Game/Characters/Puppies3D/TanPuppy",
+      "ok": true,
+      "errors": [],
+      "assets": [
+        {
+          "package": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/Materials/Material_001",
+          "class": "MaterialInstanceConstant"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppy_Skeleton",
+          "class": "Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppy",
+          "class": "SkeletalMesh",
+          "origin": [
+            -2.2179012298583984,
+            -0.9138002395629883,
+            46.406150817871094
+          ],
+          "extent": [
+            52.35659980773926,
+            26.55370044708252,
+            46.406150817871094
+          ],
+          "materials": [
+            "Material_001"
+          ],
+          "skeleton": "ERR AttributeError(\"'SkeletalMesh' object has no attribute 'get_skeleton'\")",
+          "physics": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppy_PhysicsAsset.SK_TanPuppy_PhysicsAsset"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppy_PhysicsAsset",
+          "class": "PhysicsAsset"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppyAS_TanPuppy_Idle",
+          "class": "AnimSequence",
+          "length": 3.4000000953674316,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppy_Skeleton.SK_TanPuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppyAS_TanPuppy_Walk",
+          "class": "AnimSequence",
+          "length": 7.0,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppy_Skeleton.SK_TanPuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppyAS_TanPuppy_Happy",
+          "class": "AnimSequence",
+          "length": 2.4000000953674316,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppy_Skeleton.SK_TanPuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppyAS_TanPuppy_Eat",
+          "class": "AnimSequence",
+          "length": 3.200000047683716,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppy_Skeleton.SK_TanPuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppyAS_TanPuppy_Sleep",
+          "class": "AnimSequence",
+          "length": 5.400000095367432,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppy_Skeleton.SK_TanPuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppyAS_TanPuppy_Dragged",
+          "class": "AnimSequence",
+          "length": 1.2000000476837158,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppy_Skeleton.SK_TanPuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppyAS_TanPuppy_Talking",
+          "class": "AnimSequence",
+          "length": 1.2000000476837158,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppy_Skeleton.SK_TanPuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppyAS_TanPuppy_Dizzy",
+          "class": "AnimSequence",
+          "length": 3.0,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppy_Skeleton.SK_TanPuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppyAS_TanPuppy_Signature",
+          "class": "AnimSequence",
+          "length": 2.799999952316284,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppy_Skeleton.SK_TanPuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppyAS_TanPuppy_Jump",
+          "class": "AnimSequence",
+          "length": 1.5,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppy_Skeleton.SK_TanPuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppyAS_TanPuppy_Spin",
+          "class": "AnimSequence",
+          "length": 2.200000047683716,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppy_Skeleton.SK_TanPuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppyAS_TanPuppy_Wave",
+          "class": "AnimSequence",
+          "length": 2.4000000953674316,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppy_Skeleton.SK_TanPuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppyAS_TanPuppy_Laugh",
+          "class": "AnimSequence",
+          "length": 2.5999999046325684,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/TanPuppy/SK_TanPuppy/SkeletalMeshes/SK_TanPuppy_Skeleton.SK_TanPuppy_Skeleton"
+        }
+      ],
+      "import_return": true
+    },
+    {
+      "src": "D:\\gem\\LinePuppyDuo.Windows\\Unreal\\Tools\\_out\\rig\\SK_WhitePuppy.glb",
+      "dest": "/Game/Characters/Puppies3D/WhitePuppy",
+      "ok": true,
+      "errors": [],
+      "assets": [
+        {
+          "package": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/Materials/Material_001",
+          "class": "MaterialInstanceConstant"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppy_Skeleton",
+          "class": "Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppy",
+          "class": "SkeletalMesh",
+          "origin": [
+            1.391500473022461,
+            -9.411548614501953,
+            40.590301513671875
+          ],
+          "extent": [
+            40.4226016998291,
+            28.578048706054688,
+            40.590301513671875
+          ],
+          "materials": [
+            "Material_001"
+          ],
+          "skeleton": "ERR AttributeError(\"'SkeletalMesh' object has no attribute 'get_skeleton'\")",
+          "physics": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppy_PhysicsAsset.SK_WhitePuppy_PhysicsAsset"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppy_PhysicsAsset",
+          "class": "PhysicsAsset"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppyAS_WhitePuppy_Idle",
+          "class": "AnimSequence",
+          "length": 3.4000000953674316,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppy_Skeleton.SK_WhitePuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppyAS_WhitePuppy_Walk",
+          "class": "AnimSequence",
+          "length": 7.0,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppy_Skeleton.SK_WhitePuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppyAS_WhitePuppy_Happy",
+          "class": "AnimSequence",
+          "length": 2.4000000953674316,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppy_Skeleton.SK_WhitePuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppyAS_WhitePuppy_Eat",
+          "class": "AnimSequence",
+          "length": 3.200000047683716,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppy_Skeleton.SK_WhitePuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppyAS_WhitePuppy_Sleep",
+          "class": "AnimSequence",
+          "length": 5.400000095367432,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppy_Skeleton.SK_WhitePuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppyAS_WhitePuppy_Dragged",
+          "class": "AnimSequence",
+          "length": 1.2000000476837158,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppy_Skeleton.SK_WhitePuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppyAS_WhitePuppy_Talking",
+          "class": "AnimSequence",
+          "length": 1.2000000476837158,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppy_Skeleton.SK_WhitePuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppyAS_WhitePuppy_Dizzy",
+          "class": "AnimSequence",
+          "length": 3.0,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppy_Skeleton.SK_WhitePuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppyAS_WhitePuppy_Signature",
+          "class": "AnimSequence",
+          "length": 2.799999952316284,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppy_Skeleton.SK_WhitePuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppyAS_WhitePuppy_Jump",
+          "class": "AnimSequence",
+          "length": 1.5,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppy_Skeleton.SK_WhitePuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppyAS_WhitePuppy_Spin",
+          "class": "AnimSequence",
+          "length": 2.200000047683716,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppy_Skeleton.SK_WhitePuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppyAS_WhitePuppy_Wave",
+          "class": "AnimSequence",
+          "length": 2.4000000953674316,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppy_Skeleton.SK_WhitePuppy_Skeleton"
+        },
+        {
+          "package": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppyAS_WhitePuppy_Laugh",
+          "class": "AnimSequence",
+          "length": 2.5999999046325684,
+          "keys": "ERR AttributeError(\"'AnimSequence' object has no attribute 'get_number_of_sampled_keys'\")",
+          "skeleton": "/Game/Characters/Puppies3D/WhitePuppy/SK_WhitePuppy/SkeletalMeshes/SK_WhitePuppy_Skeleton.SK_WhitePuppy_Skeleton"
+        }
+      ],
+      "import_return": true
+    }
+  ],
+  "saved": true
+}

@@ -102,6 +102,39 @@ public class ArtworkLayoutTest
     }
 
     [Fact]
+    public void a_3d_sprite_frame_is_scaled_to_the_character_height()
+    {
+        // 114 / 144 = 0.7917 design units per pixel
+        var rect = ArtworkLayout.PlaceSprite(
+            ArtworkLayout.SpriteFrameSize,
+            ArtworkLayout.SpriteCharacterHeightPx,
+            ArtworkLayout.SpriteGroundPx);
+
+        FloatAssert.Near(152f, rect.Width);
+        FloatAssert.Near(152f, rect.Height);
+        FloatAssert.Near(-6f, rect.Left);
+        FloatAssert.Near(146f, rect.Right);
+        FloatAssert.Near(140f, rect.Left + rect.Right);
+        // the feet are 8 px above the frame's bottom, i.e. 6.33 units below
+        // the ground line
+        FloatAssert.Near(132.3333f, rect.Bottom);
+        FloatAssert.Near(-19.6667f, rect.Top);
+    }
+
+    [Fact]
+    public void the_3d_sprite_frame_keeps_the_ground_line()
+    {
+        var rect = ArtworkLayout.PlaceSprite(
+            ArtworkLayout.SpriteFrameSize,
+            ArtworkLayout.SpriteCharacterHeightPx,
+            ArtworkLayout.SpriteGroundPx);
+
+        // the character's feet: the frame's bottom minus the 8 px margin
+        var feet = rect.Bottom - (ArtworkLayout.SpriteGroundPx * (ArtworkLayout.TargetHeight / ArtworkLayout.SpriteCharacterHeightPx));
+        FloatAssert.Near(ArtworkLayout.GroundY, feet);
+    }
+
+    [Fact]
     public void design_rect_reports_width_and_height()
     {
         var rect = new DesignRect(10f, 20f, 40f, 60f);

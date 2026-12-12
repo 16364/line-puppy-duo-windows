@@ -1,0 +1,12 @@
+{
+  "jobs": [
+    {
+      "source_file": "D:\\gem\\LinePuppyDuo.Windows\\Unreal\\Tools\\_out\\rig\\SK_TanPuppy.glb",
+      "content_path": "/Game/Characters/Puppies3D/TanPuppy"
+    },
+    {
+      "source_file": "D:\\gem\\LinePuppyDuo.Windows\\Unreal\\Tools\\_out\\rig\\SK_WhitePuppy.glb",
+      "content_path": "/Game/Characters/Puppies3D/WhitePuppy"
+    }
+  ]
+}

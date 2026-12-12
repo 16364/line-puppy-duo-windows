@@ -1,0 +1,22 @@
+[
+  {
+    "label": "showcase both",
+    "toolset": "EditorToolset.EditorAppToolset",
+    "tool": "CaptureViewport",
+    "args": {
+      "captureTransform": {
+        "location": {
+          "x": 0,
+          "y": 300,
+          "z": 42
+        },
+        "rotation": {
+          "pitch": -4,
+          "yaw": -90,
+          "roll": 0
+        }
+      },
+      "bShowUI": false
+    }
+  }
+]

@@ -28,6 +28,15 @@ public sealed class PetFrame
     public double TimeSeconds { get; }
 
     /// <summary>
+    /// How long the current state has been playing, in seconds.
+    /// </summary>
+    /// <remarks>
+    /// The 3D sprite sheets pick their frame from this clock; the flat
+    /// artwork does not need it.
+    /// </remarks>
+    public double StateElapsedSeconds { get; init; }
+
+    /// <summary>
     /// The whole-body transform, in the 140x140 design space.
     /// </summary>
     /// <remarks>

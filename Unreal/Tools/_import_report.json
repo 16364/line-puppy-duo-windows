@@ -1,0 +1,34 @@
+{
+  "src": "C:\\Users\\zjl\\.minimax\\v2\\assets\\2026\\12\\07\\20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240.glb",
+  "dest": "/Game/Imported",
+  "ok": true,
+  "import_return": true,
+  "imported": [],
+  "registry": [
+    {
+      "package": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/Textures/texture_pbr_20250901_normal",
+      "class": "Texture2D"
+    },
+    {
+      "package": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/Textures/texture_pbr_20250901",
+      "class": "Texture2D"
+    },
+    {
+      "package": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/Textures/texture_pbr_20250901_meta_re_pbr_20250901_roughness",
+      "class": "Texture2D"
+    },
+    {
+      "package": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/Materials/Material_001",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "package": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/StaticMeshes/20-42-34-094-asset_2026_enerated_model_01994240",
+      "class": "StaticMesh"
+    }
+  ],
+  "mesh": null,
+  "materials": [],
+  "textures": [],
+  "saved": true,
+  "errors": []
+}

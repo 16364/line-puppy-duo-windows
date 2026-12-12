@@ -111,6 +111,8 @@ public sealed class MainViewModel : ObservableObject
         });
         SwitchCharacterCommand = new RelayCommand(SwitchCharacterNow, () => IsPetRunning);
         DismissNoticeCommand = new RelayCommand(DismissNotice);
+        Toggle3DArtworkCommand = new RelayCommand(
+            () => Change3DArtwork(!_settings.Use3DArtwork));
 
         BuildCharacterCards();
         ApplySettings(_settings, fromStore: true);
@@ -173,6 +175,9 @@ public sealed class MainViewModel : ObservableObject
 
     /// <summary>Clears the toast.</summary>
     public ICommand DismissNoticeCommand { get; }
+
+    /// <summary>Switches between the 3D puppy and the flat cutout artwork.</summary>
+    public ICommand Toggle3DArtworkCommand { get; }
 
     /// <summary>The selected tab.</summary>
     public PanelTab SelectedTab
@@ -447,6 +452,20 @@ public sealed class MainViewModel : ObservableObject
         return true;
     }
 
+    /// <summary>
+    /// Switches between the 3D sprite sheets and the flat cutout artwork.
+    /// </summary>
+    /// <param name="enabled">True for the 3D puppy.</param>
+    public void Change3DArtwork(bool enabled)
+    {
+        Settings.SetUse3DArtwork(enabled);
+        Pet.Use3DArtwork = enabled;
+        Report(
+            NoticeKind.Info,
+            enabled ? "桌宠已换成 3D 小狗（Unreal 渲染）。" : "桌宠已换回 2D 原画。");
+        UpdateStatus();
+    }
+
     /// <summary>Shows a toast.</summary>
     /// <param name="kind">The severity of the toast.</param>
     /// <param name="text">The message.</param>
@@ -517,6 +536,7 @@ public sealed class MainViewModel : ObservableObject
         {
             PetTab.ApplySettings(settings);
             ApiTab.ApplySettings(settings);
+            Pet.Use3DArtwork = settings.Use3DArtwork;
             UpdateSelection();
         }
         finally

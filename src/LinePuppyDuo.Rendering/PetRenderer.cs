@@ -28,6 +28,21 @@ public sealed class PetRenderer : IDisposable
     private readonly ArtworkCache _artwork;
 
     /// <summary>
+    /// The 3D sprite sheets, or <c>null</c> when the project was built
+    /// without them.
+    /// </summary>
+    private readonly PuppySpriteSet? _sprites;
+
+    /// <summary>
+    /// Whether the 3D sheets are drawn instead of the flat cutout artwork.
+    /// </summary>
+    /// <remarks>
+    /// Written by the UI thread and read by the render thread, so it is a
+    /// volatile field: the pet has to switch the look while it is running.
+    /// </remarks>
+    private volatile bool _useSprites = true;
+
+    /// <summary>
     /// The native particle shapes.
     /// </summary>
     /// <remarks>
@@ -40,11 +55,28 @@ public sealed class PetRenderer : IDisposable
     private SKPath? _starPath;
     private bool _disposed;
 
-    public PetRenderer(ArtworkCache artwork)
+    public PetRenderer(ArtworkCache artwork, PuppySpriteSet? sprites = null)
     {
         _artwork = artwork ?? throw new ArgumentNullException(nameof(artwork));
+        _sprites = sprites;
         _heartPath = BuildPath(ParticleGeometry.Heart);
         _starPath = BuildPath(ParticleGeometry.Star);
+    }
+
+    /// <summary>
+    /// True when the 3D sprite sheets are drawn.
+    /// </summary>
+    /// <remarks>
+    /// The sheets already carry the breathing and the state motion, so in this
+    /// mode only the character switch "poof" is applied to the picture - the
+    /// 2D breathing scale and the state transform would double the motion.
+    /// The facing flip is skipped as well: the 3D puppy always looks at the
+    /// viewer.
+    /// </remarks>
+    public bool UseSprites
+    {
+        get => _useSprites;
+        set => _useSprites = value;
     }
 
     /// <summary>Draws one frame into <paramref name="canvas"/>.</summary>
@@ -75,8 +107,16 @@ public sealed class PetRenderer : IDisposable
         DrawShadow(canvas, frame);
 
         canvas.Save();
-        ApplyBodyTransform(canvas, frame.Body);
-        DrawArtwork(canvas, frame, unit * dpiScale);
+        if (_useSprites && _sprites is not null)
+        {
+            ApplyBodyTransform(canvas, frame.PoofTransform);
+            DrawSprite(canvas, frame, unit * dpiScale);
+        }
+        else
+        {
+            ApplyBodyTransform(canvas, frame.Body);
+            DrawArtwork(canvas, frame, unit * dpiScale);
+        }
         canvas.Restore();
 
         DrawParticles(canvas, frame);
@@ -121,6 +161,44 @@ public sealed class PetRenderer : IDisposable
         };
 
         canvas.Concat(ref matrix);
+    }
+
+    /// <summary>
+    /// Draws one frame of the 3D sprite sheet.
+    /// </summary>
+    /// <param name="canvas">The target canvas.</param>
+    /// <param name="frame">The frame description.</param>
+    /// <param name="pixelsPerDesignUnit">Physical pixels per design unit.</param>
+    private void DrawSprite(SKCanvas canvas, PetFrame frame, double pixelsPerDesignUnit)
+    {
+        if (_sprites is null)
+        {
+            return;
+        }
+
+        if (!_sprites.TryGetStrip(frame.Character, frame.State, out var strip) || strip is null)
+        {
+            // No sheet for this state - the flat artwork keeps the pet alive.
+            DrawArtwork(canvas, frame, pixelsPerDesignUnit);
+            return;
+        }
+
+        var index = strip.FrameIndexAt(frame.StateElapsedSeconds);
+
+        // The sheet is scaled so that the character is as tall as the flat
+        // artwork (114 design units) and its feet stay on the ground line.
+        var rect = ArtworkLayout.PlaceSprite(
+            PuppySpriteSet.FrameSize,
+            PuppySpriteSet.CharacterHeightPx,
+            PuppySpriteSet.GroundPx);
+        var destination = new SKRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
+
+        using var paint = new SKPaint
+        {
+            IsAntialias = true,
+            FilterQuality = SKFilterQuality.Medium,
+        };
+        canvas.DrawImage(strip.Image, strip.SourceRect(index), destination, paint);
     }
 
     private void DrawArtwork(SKCanvas canvas, PetFrame frame, double pixelsPerDesignUnit)

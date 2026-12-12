@@ -194,6 +194,14 @@ public sealed class PetAnimator
     /// <summary>The animation phase clock, in seconds.</summary>
     public double TimeSeconds => _timeSec;
 
+    /// <summary>
+    /// How long the current state has been playing, in seconds.
+    /// </summary>
+    /// <remarks>
+    /// The 3D sprite sheets use it to pick the frame of the current state.
+    /// </remarks>
+    public double StateElapsedSeconds => Math.Max(0.0, (_nowMs - _stateStartedMs) / 1000.0);
+
     /// <summary>The current breathing scale factor.</summary>
     public float BreathScale => _breathScale;
 
@@ -552,6 +560,7 @@ public sealed class PetAnimator
             StateTransform = state,
             PoofTransform = poof,
             FacingTransform = facing,
+            StateElapsedSeconds = StateElapsedSeconds,
             BreathScale = _breathScale,
             EarSpring = _earSpring,
             TailAngle = _tailAngle,

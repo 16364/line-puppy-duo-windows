@@ -1,0 +1,13 @@
+# Unreal Engine generated / local-only
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+.vs/
+*.VC.db
+*.opensdf
+*.sdf
+
+# Generated models, sprite bakes and captures (reproducible, see Tools/rig)
+Tools/_out/
+Tools/rig/_captures/

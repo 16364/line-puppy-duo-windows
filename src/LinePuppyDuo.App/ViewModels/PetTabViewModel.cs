@@ -23,6 +23,7 @@ public sealed class PetTabViewModel : ObservableObject
     private string _currentAction = "待机";
     private double _petScalePercent = 100;
     private double _petAlphaPercent = 100;
+    private bool _use3DArtwork = true;
     private string _appearanceNote = string.Empty;
     private ActionPreviewViewModel? _lastPreview;
 
@@ -157,6 +158,31 @@ public sealed class PetTabViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Whether the pet is drawn with the 3D sprite sheets.
+    /// </summary>
+    /// <remarks>
+    /// The 3D puppy is rendered in Unreal and carries the 13 state
+    /// animations; the flat artwork fakes them with transforms and
+    /// particles.
+    /// </remarks>
+    public bool Use3DArtwork
+    {
+        get => _use3DArtwork;
+        set
+        {
+            if (!SetProperty(ref _use3DArtwork, value))
+            {
+                return;
+            }
+
+            if (!_owner.IsApplyingSettings)
+            {
+                _owner.Change3DArtwork(value);
+            }
+        }
+    }
+
     /// <summary>Current animation of the pet, as a Chinese label.</summary>
     public string CurrentAction
     {
@@ -238,6 +264,7 @@ public sealed class PetTabViewModel : ObservableObject
         SelectedCharacter = settings.SelectedCharacter;
         PetScalePercent = Math.Round(settings.PetScale * 100);
         PetAlphaPercent = Math.Round(settings.PetAlpha * 100);
+        Use3DArtwork = settings.Use3DArtwork;
     }
 
     /// <summary>Reflects the current action of the pet on the preview grid.</summary>

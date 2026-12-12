@@ -1,0 +1,145 @@
+{
+  "frameSize": 192,
+  "characterHeightPx": 144,
+  "groundPx": 8,
+  "characters": {
+    "Maltese": {
+      "states": {
+        "Idle": {
+          "file": "white_Idle.png",
+          "frames": 24,
+          "loop": 3.4
+        },
+        "Walk": {
+          "file": "white_Walk.png",
+          "frames": 20,
+          "loop": 1.4
+        },
+        "Happy": {
+          "file": "white_Happy.png",
+          "frames": 18,
+          "loop": 1.2
+        },
+        "Eat": {
+          "file": "white_Eat.png",
+          "frames": 18,
+          "loop": 1.6
+        },
+        "Sleep": {
+          "file": "white_Sleep.png",
+          "frames": 16,
+          "loop": 5.4
+        },
+        "Dragged": {
+          "file": "white_Dragged.png",
+          "frames": 14,
+          "loop": 1.2
+        },
+        "Talking": {
+          "file": "white_Talking.png",
+          "frames": 18,
+          "loop": 1.2
+        },
+        "Dizzy": {
+          "file": "white_Dizzy.png",
+          "frames": 18,
+          "loop": 1.5
+        },
+        "Signature": {
+          "file": "white_Signature.png",
+          "frames": 21,
+          "loop": 1.4
+        },
+        "Jump": {
+          "file": "white_Jump.png",
+          "frames": 18,
+          "loop": 0.75
+        },
+        "Spin": {
+          "file": "white_Spin.png",
+          "frames": 22,
+          "loop": 1.1
+        },
+        "Wave": {
+          "file": "white_Wave.png",
+          "frames": 18,
+          "loop": 1.2
+        },
+        "Laugh": {
+          "file": "white_Laugh.png",
+          "frames": 20,
+          "loop": 1.3
+        }
+      }
+    },
+    "GoldenRetriever": {
+      "states": {
+        "Idle": {
+          "file": "tan_Idle.png",
+          "frames": 24,
+          "loop": 3.4
+        },
+        "Walk": {
+          "file": "tan_Walk.png",
+          "frames": 20,
+          "loop": 1.4
+        },
+        "Happy": {
+          "file": "tan_Happy.png",
+          "frames": 18,
+          "loop": 1.2
+        },
+        "Eat": {
+          "file": "tan_Eat.png",
+          "frames": 18,
+          "loop": 1.6
+        },
+        "Sleep": {
+          "file": "tan_Sleep.png",
+          "frames": 16,
+          "loop": 5.4
+        },
+        "Dragged": {
+          "file": "tan_Dragged.png",
+          "frames": 14,
+          "loop": 1.2
+        },
+        "Talking": {
+          "file": "tan_Talking.png",
+          "frames": 18,
+          "loop": 1.2
+        },
+        "Dizzy": {
+          "file": "tan_Dizzy.png",
+          "frames": 18,
+          "loop": 1.5
+        },
+        "Signature": {
+          "file": "tan_Signature.png",
+          "frames": 21,
+          "loop": 1.4
+        },
+        "Jump": {
+          "file": "tan_Jump.png",
+          "frames": 18,
+          "loop": 0.75
+        },
+        "Spin": {
+          "file": "tan_Spin.png",
+          "frames": 22,
+          "loop": 1.1
+        },
+        "Wave": {
+          "file": "tan_Wave.png",
+          "frames": 18,
+          "loop": 1.2
+        },
+        "Laugh": {
+          "file": "tan_Laugh.png",
+          "frames": 20,
+          "loop": 1.3
+        }
+      }
+    }
+  }
+}

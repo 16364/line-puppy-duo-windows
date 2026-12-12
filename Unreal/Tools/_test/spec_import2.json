@@ -1,0 +1,35 @@
+[
+  {
+    "label": "import obj",
+    "toolset": "editor_toolset.toolsets.static_mesh.StaticMeshTools",
+    "tool": "import_file",
+    "args": {
+      "folder_path": "/Game/_Test",
+      "asset_name": "SM_TestObj",
+      "source_file": "D:\\gem\\LinePuppyDuo.Windows\\Unreal\\Tools\\_test\\cube.obj",
+      "import_materials": true,
+      "import_textures": false,
+      "combine_meshes": true
+    }
+  },
+  {
+    "label": "slots",
+    "toolset": "editor_toolset.toolsets.static_mesh.StaticMeshTools",
+    "tool": "get_material_slots",
+    "args": {
+      "mesh": {
+        "refPath": "/Game/_Test/SM_TestObj.SM_TestObj"
+      }
+    }
+  },
+  {
+    "label": "vcount",
+    "toolset": "editor_toolset.toolsets.static_mesh.StaticMeshTools",
+    "tool": "get_vertex_count",
+    "args": {
+      "mesh": {
+        "refPath": "/Game/_Test/SM_TestObj.SM_TestObj"
+      }
+    }
+  }
+]

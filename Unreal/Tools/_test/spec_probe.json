@@ -1,0 +1,81 @@
+[
+  {
+    "label": "bounds white",
+    "toolset": "editor_toolset.toolsets.static_mesh.StaticMeshTools",
+    "tool": "get_bounds",
+    "args": {
+      "mesh": {
+        "refPath": "/Game/Characters/Meshes/SM_WhitePuppy.SM_WhitePuppy"
+      }
+    }
+  },
+  {
+    "label": "slots white",
+    "toolset": "editor_toolset.toolsets.static_mesh.StaticMeshTools",
+    "tool": "get_material_slots",
+    "args": {
+      "mesh": {
+        "refPath": "/Game/Characters/Meshes/SM_WhitePuppy.SM_WhitePuppy"
+      }
+    }
+  },
+  {
+    "label": "tris white",
+    "toolset": "editor_toolset.toolsets.static_mesh.StaticMeshTools",
+    "tool": "get_triangle_count",
+    "args": {
+      "mesh": {
+        "refPath": "/Game/Characters/Meshes/SM_WhitePuppy.SM_WhitePuppy"
+      }
+    }
+  },
+  {
+    "label": "bounds tan",
+    "toolset": "editor_toolset.toolsets.static_mesh.StaticMeshTools",
+    "tool": "get_bounds",
+    "args": {
+      "mesh": {
+        "refPath": "/Game/Characters/Meshes/SM_TanPuppy.SM_TanPuppy"
+      }
+    }
+  },
+  {
+    "label": "slots tan",
+    "toolset": "editor_toolset.toolsets.static_mesh.StaticMeshTools",
+    "tool": "get_material_slots",
+    "args": {
+      "mesh": {
+        "refPath": "/Game/Characters/Meshes/SM_TanPuppy.SM_TanPuppy"
+      }
+    }
+  },
+  {
+    "label": "slots flower",
+    "toolset": "editor_toolset.toolsets.static_mesh.StaticMeshTools",
+    "tool": "get_material_slots",
+    "args": {
+      "mesh": {
+        "refPath": "/Game/Characters/Meshes/SM_WhitePuppy_Flower.SM_WhitePuppy_Flower"
+      }
+    }
+  },
+  {
+    "label": "create mat",
+    "toolset": "editor_toolset.toolsets.material.MaterialTools",
+    "tool": "create_material",
+    "args": {
+      "folder_path": "/Game/Characters/Materials",
+      "asset_name": "M_Probe"
+    }
+  },
+  {
+    "label": "exprs mat",
+    "toolset": "editor_toolset.toolsets.material.MaterialTools",
+    "tool": "get_expressions",
+    "args": {
+      "material_or_function": {
+        "refPath": "/Game/Characters/Materials/M_Probe.M_Probe"
+      }
+    }
+  }
+]

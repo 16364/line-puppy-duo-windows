@@ -59,6 +59,7 @@ public sealed class SettingsStore
     private const string KeyScale = "size_scale";
     private const string KeyAlpha = "alpha";
     private const string KeyAutoWalk = "auto_walk";
+    private const string KeyUse3DArtwork = "use_3d_artwork";
     private const string KeyMemory = "memory_enabled";
     private const string KeyReminderEnabled = "reminder_enabled";
     private const string KeyReminderInterval = "reminder_interval_minutes";
@@ -234,6 +235,10 @@ public sealed class SettingsStore
     /// <summary>Enables or disables the autonomous walk.</summary>
     public void SetAutonomousWalkEnabled(bool enabled) =>
         Update(settings => settings with { AutonomousWalkEnabled = enabled });
+
+    /// <summary>Switches between the 3D puppy and the flat cutout artwork.</summary>
+    public void SetUse3DArtwork(bool enabled) =>
+        Update(settings => settings with { Use3DArtwork = enabled });
 
     /// <summary>Enables or disables the memory mode.</summary>
     public void SetMemoryEnabled(bool enabled) =>
@@ -475,6 +480,7 @@ public sealed class SettingsStore
             SizeScale = settings.PetScale,
             Alpha = settings.PetAlpha,
             AutoWalk = settings.AutonomousWalkEnabled,
+            Use3DArtwork = settings.Use3DArtwork,
             MemoryEnabled = settings.MemoryEnabled,
             ReminderEnabled = settings.ReminderEnabled,
             ReminderIntervalMinutes = settings.ReminderIntervalMinutes,
@@ -553,6 +559,7 @@ public sealed class SettingsStore
                 AppSettings.MinAlpha,
                 AppSettings.MaxAlpha),
             AutonomousWalkEnabled = ReadBool(settingsRoot, KeyAutoWalk) ?? true,
+            Use3DArtwork = ReadBool(settingsRoot, KeyUse3DArtwork) ?? true,
             MemoryEnabled = ReadBool(settingsRoot, KeyMemory) ?? true,
             ReminderEnabled = ReadBool(settingsRoot, KeyReminderEnabled) ?? false,
             ReminderIntervalMinutes = Clamp(
@@ -787,6 +794,9 @@ public sealed class SettingsStore
 
         [JsonPropertyName(KeyAutoWalk)]
         public bool AutoWalk { get; set; } = true;
+
+        [JsonPropertyName(KeyUse3DArtwork)]
+        public bool Use3DArtwork { get; set; } = true;
 
         [JsonPropertyName(KeyMemory)]
         public bool MemoryEnabled { get; set; } = true;

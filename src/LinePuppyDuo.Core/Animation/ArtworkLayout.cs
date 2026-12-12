@@ -77,6 +77,43 @@ public static class ArtworkLayout
     /// <summary>The shadow alpha used in every other state.</summary>
     public const int ShadowAlphaNormal = 34;
 
+    /// <summary>Edge length of one 3D sprite frame, in pixels.</summary>
+    /// <remarks>
+    /// The 3D sheets are rendered in Unreal (see <c>Unreal/Tools/rig</c>):
+    /// every frame is 192 x 192 pixels and the character inside it is 144
+    /// pixels tall, with 8 pixels of room below its feet.
+    /// </remarks>
+    public const int SpriteFrameSize = 192;
+
+    /// <summary>Height of the character inside a 3D sprite frame, in pixels.</summary>
+    public const int SpriteCharacterHeightPx = 144;
+
+    /// <summary>
+    /// Distance between the character's feet and the bottom edge of a 3D
+    /// sprite frame, in pixels.
+    /// </summary>
+    public const int SpriteGroundPx = 8;
+
+    /// <summary>
+    /// The rectangle a 3D sprite frame is drawn into.
+    /// </summary>
+    /// <remarks>
+    /// The character is scaled so that it is as tall as the flat artwork
+    /// (114 design units) and its feet stay on the ground line.
+    /// </remarks>
+    /// <param name="frameSize">The edge length of the frame, in pixels.</param>
+    /// <param name="characterHeightPx">The height of the character, in pixels.</param>
+    /// <param name="groundPx">The room below the feet, in pixels.</param>
+    public static DesignRect PlaceSprite(int frameSize, int characterHeightPx, int groundPx)
+    {
+        float unitsPerPixel = TargetHeight / characterHeightPx;
+        float width = frameSize * unitsPerPixel;
+        float height = frameSize * unitsPerPixel;
+        float left = (DesignSize / 2f) - (width / 2f);
+        float top = GroundY + (groundPx * unitsPerPixel) - height;
+        return new DesignRect(left, top, left + width, top + height);
+    }
+
     /// <summary>The bowl fill colour (Kotlin <c>0xFFF3EFE4</c>).</summary>
     public const uint BowlFillColor = 0xFFF3EFE4;
 

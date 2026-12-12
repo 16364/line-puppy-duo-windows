@@ -55,6 +55,18 @@ public sealed class DesktopPet : IDisposable
     private const long SwitchBusyMs = 2500;
 
     private readonly ArtworkCache _artwork = new();
+
+    /// <summary>
+    /// The 3D sprite sheets, or <c>null</c> when the build does not carry
+    /// them.
+    /// </summary>
+    private PuppySpriteSet? _sprites;
+
+    /// <summary>
+    /// Whether the pet is drawn with the 3D sheets instead of the flat
+    /// cutout artwork.
+    /// </summary>
+    private volatile bool _use3DArtwork = true;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
 
     private OverlayWindow? _window;
@@ -220,6 +232,29 @@ public sealed class DesktopPet : IDisposable
         }
     }
 
+    /// <summary>
+    /// Whether the pet is drawn with the 3D sprite sheets.
+    /// </summary>
+    /// <remarks>
+    /// The sheets are rendered in Unreal (see <c>Unreal/Tools/rig</c>) and
+    /// carry the 13 state animations; the flat artwork only fakes them with
+    /// transforms and particles. The switch is applied to the running pet
+    /// right away.
+    /// </remarks>
+    public bool Use3DArtwork
+    {
+        get => _use3DArtwork;
+        set
+        {
+            _use3DArtwork = value;
+            var renderer = _renderer;
+            if (renderer is not null)
+            {
+                renderer.UseSprites = value;
+            }
+        }
+    }
+
     private volatile float _sizeScale = 1.0f;
     private volatile float _opacity = 1.0f;
     private volatile bool _sizeDirty;
@@ -289,6 +324,7 @@ public sealed class DesktopPet : IDisposable
         _opacity = 1.0f;
         _sizeDirty = false;
         _sizePx = (int)Math.Round(ArtworkLayout.DesignSize * _dpiScale);
+        _sprites ??= PuppySpriteSet.TryLoad();
 
         var window = new OverlayWindow("LinePuppyDuo", _sizePx, _sizePx);
         window.PointerPressed += OnPointerPressed;
@@ -754,7 +790,7 @@ public sealed class DesktopPet : IDisposable
         // the pet would flash the default character until the next frame
         // overwrote it.
         _animator ??= new PetAnimator(_characterValue);
-        _renderer ??= new PetRenderer(_artwork);
+        _renderer ??= new PetRenderer(_artwork, _sprites) { UseSprites = _use3DArtwork };
 
         // The dirty-frame check needs to know how many physical pixels one
         // design unit covers, otherwise its "one pixel" threshold is wrong.
@@ -825,5 +861,9 @@ public sealed class DesktopPet : IDisposable
         _bitmap?.Dispose();
         _bitmap = null;
         _artwork.Dispose();
+
+        // The sprite sheets hold native Skia bitmaps.
+        _sprites?.Dispose();
+        _sprites = null;
     }
 }

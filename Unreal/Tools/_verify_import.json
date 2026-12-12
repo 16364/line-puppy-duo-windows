@@ -1,0 +1,114 @@
+[
+  {
+    "label": "find_assets",
+    "toolset": "editor_toolset.toolsets.asset.AssetTools",
+    "tool": "find_assets",
+    "args": {
+      "folder_path": "/Game/Imported",
+      "name": "",
+      "recursive": true
+    }
+  },
+  {
+    "label": "asset_class",
+    "toolset": "editor_toolset.toolsets.asset.AssetTools",
+    "tool": "get_asset_class",
+    "args": {
+      "asset_path": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/StaticMeshes/20-42-34-094-asset_2026_enerated_model_01994240"
+    }
+  },
+  {
+    "label": "bounds",
+    "toolset": "editor_toolset.toolsets.static_mesh.StaticMeshTools",
+    "tool": "get_bounds",
+    "args": {
+      "mesh": {
+        "refPath": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/StaticMeshes/20-42-34-094-asset_2026_enerated_model_01994240.20-42-34-094-asset_2026_enerated_model_01994240"
+      }
+    }
+  },
+  {
+    "label": "triangles",
+    "toolset": "editor_toolset.toolsets.static_mesh.StaticMeshTools",
+    "tool": "get_triangle_count",
+    "args": {
+      "mesh": {
+        "refPath": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/StaticMeshes/20-42-34-094-asset_2026_enerated_model_01994240.20-42-34-094-asset_2026_enerated_model_01994240"
+      },
+      "lod_index": 0
+    }
+  },
+  {
+    "label": "vertices",
+    "toolset": "editor_toolset.toolsets.static_mesh.StaticMeshTools",
+    "tool": "get_vertex_count",
+    "args": {
+      "mesh": {
+        "refPath": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/StaticMeshes/20-42-34-094-asset_2026_enerated_model_01994240.20-42-34-094-asset_2026_enerated_model_01994240"
+      },
+      "lod_index": 0
+    }
+  },
+  {
+    "label": "material_slots",
+    "toolset": "editor_toolset.toolsets.static_mesh.StaticMeshTools",
+    "tool": "get_material_slots",
+    "args": {
+      "mesh": {
+        "refPath": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/StaticMeshes/20-42-34-094-asset_2026_enerated_model_01994240.20-42-34-094-asset_2026_enerated_model_01994240"
+      }
+    }
+  },
+  {
+    "label": "lod_count",
+    "toolset": "editor_toolset.toolsets.static_mesh.StaticMeshTools",
+    "tool": "get_lod_count",
+    "args": {
+      "mesh": {
+        "refPath": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/StaticMeshes/20-42-34-094-asset_2026_enerated_model_01994240.20-42-34-094-asset_2026_enerated_model_01994240"
+      }
+    }
+  },
+  {
+    "label": "nanite",
+    "toolset": "editor_toolset.toolsets.static_mesh.StaticMeshTools",
+    "tool": "is_nanite_enabled",
+    "args": {
+      "mesh": {
+        "refPath": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/StaticMeshes/20-42-34-094-asset_2026_enerated_model_01994240.20-42-34-094-asset_2026_enerated_model_01994240"
+      }
+    }
+  },
+  {
+    "label": "mesh_dependencies",
+    "toolset": "editor_toolset.toolsets.asset.AssetTools",
+    "tool": "get_dependencies",
+    "args": {
+      "asset_path": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/StaticMeshes/20-42-34-094-asset_2026_enerated_model_01994240"
+    }
+  },
+  {
+    "label": "material_dependencies",
+    "toolset": "editor_toolset.toolsets.asset.AssetTools",
+    "tool": "get_dependencies",
+    "args": {
+      "asset_path": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/Materials/Material_001"
+    }
+  },
+  {
+    "label": "mesh_dirty",
+    "toolset": "editor_toolset.toolsets.asset.AssetTools",
+    "tool": "is_dirty",
+    "args": {
+      "asset_path": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/StaticMeshes/20-42-34-094-asset_2026_enerated_model_01994240"
+    }
+  },
+  {
+    "label": "mesh_thumbnail",
+    "toolset": "EditorToolset.EditorAppToolset",
+    "tool": "CaptureAssetImage",
+    "args": {
+      "assetPath": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/StaticMeshes/20-42-34-094-asset_2026_enerated_model_01994240"
+    }
+  }
+]

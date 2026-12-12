@@ -1,0 +1,169 @@
+{
+  "src": "C:\\Users\\zjl\\.minimax\\v2\\assets\\2026\\12\\12\\11-22-40-854-asset_20261212-112240-854_68c0b42ed30f_d03f131f-bear_hearts_model_98094336.glb",
+  "dest": "/Game/Imported",
+  "ok": true,
+  "import_return": true,
+  "imported": [],
+  "registry": [
+    {
+      "package": "/Game/Imported/11-22-40-854-asset_20261212-112240-854_68c0b42ed30f_d03f131f-bear_hearts_model_98094336/Textures/texture_pbr_20250901_normal",
+      "class": "Texture2D"
+    },
+    {
+      "package": "/Game/Imported/11-22-40-854-asset_20261212-112240-854_68c0b42ed30f_d03f131f-bear_hearts_model_98094336/Textures/texture_pbr_20250901",
+      "class": "Texture2D"
+    },
+    {
+      "package": "/Game/Imported/11-22-40-854-asset_20261212-112240-854_68c0b42ed30f_d03f131f-bear_hearts_model_98094336/Textures/texture_pbr_20250901_met_e_pbr_20250901_roughness",
+      "class": "Texture2D"
+    },
+    {
+      "package": "/Game/Imported/11-22-40-854-asset_20261212-112240-854_68c0b42ed30f_d03f131f-bear_hearts_model_98094336/Materials/Material_001",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "package": "/Game/Imported/11-22-40-854-asset_20261212-112240-854_68c0b42ed30f_d03f131f-bear_hearts_model_98094336/StaticMeshes/11-22-40-854-asset_202__hearts_model_98094336",
+      "class": "StaticMesh"
+    },
+    {
+      "package": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/Materials/Material_001",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "package": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/StaticMeshes/20-42-34-094-asset_2026_enerated_model_01994240",
+      "class": "StaticMesh"
+    },
+    {
+      "package": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/Textures/texture_pbr_20250901",
+      "class": "Texture2D"
+    },
+    {
+      "package": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/Textures/texture_pbr_20250901_meta_re_pbr_20250901_roughness",
+      "class": "Texture2D"
+    },
+    {
+      "package": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/Textures/texture_pbr_20250901_normal",
+      "class": "Texture2D"
+    }
+  ],
+  "mesh": {
+    "path": "/Game/Imported/11-22-40-854-asset_20261212-112240-854_68c0b42ed30f_d03f131f-bear_hearts_model_98094336/StaticMeshes/11-22-40-854-asset_202__hearts_model_98094336.11-22-40-854-asset_202__hearts_model_98094336",
+    "class": "StaticMesh",
+    "origin": [
+      -2.2179012298583984,
+      -0.9137935638427734,
+      46.40615817503442
+    ],
+    "box_extent": [
+      52.35659980773926,
+      26.553701400756836,
+      46.40615871949683
+    ],
+    "slots": [
+      {
+        "slot": "Material_001",
+        "material": "/Game/Imported/11-22-40-854-asset_20261212-112240-854_68c0b42ed30f_d03f131f-bear_hearts_model_98094336/Materials/Material_001.Material_001"
+      }
+    ],
+    "num_lods": 1,
+    "nanite": true
+  },
+  "materials": [
+    {
+      "path": "/Game/Imported/11-22-40-854-asset_20261212-112240-854_68c0b42ed30f_d03f131f-bear_hearts_model_98094336/Materials/Material_001.Material_001",
+      "class": "MaterialInstanceConstant",
+      "parent": "/InterchangeAssets/gltf/MaterialInstances/MI_Default_Opaque_DS.MI_Default_Opaque_DS",
+      "texture_parameters": [
+        {
+          "name": "NormalTexture",
+          "texture": "/Game/Imported/11-22-40-854-asset_20261212-112240-854_68c0b42ed30f_d03f131f-bear_hearts_model_98094336/Textures/texture_pbr_20250901_normal.texture_pbr_20250901_normal"
+        },
+        {
+          "name": "BaseColorTexture",
+          "texture": "/Game/Imported/11-22-40-854-asset_20261212-112240-854_68c0b42ed30f_d03f131f-bear_hearts_model_98094336/Textures/texture_pbr_20250901.texture_pbr_20250901"
+        },
+        {
+          "name": "MetallicRoughnessTexture",
+          "texture": "/Game/Imported/11-22-40-854-asset_20261212-112240-854_68c0b42ed30f_d03f131f-bear_hearts_model_98094336/Textures/texture_pbr_20250901_met_e_pbr_20250901_roughness.texture_pbr_20250901_met_e_pbr_20250901_roughness"
+        }
+      ]
+    },
+    {
+      "path": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/Materials/Material_001.Material_001",
+      "class": "MaterialInstanceConstant",
+      "parent": "/InterchangeAssets/gltf/MaterialInstances/MI_Default_Opaque_DS.MI_Default_Opaque_DS",
+      "texture_parameters": [
+        {
+          "name": "NormalTexture",
+          "texture": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/Textures/texture_pbr_20250901_normal.texture_pbr_20250901_normal"
+        },
+        {
+          "name": "BaseColorTexture",
+          "texture": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/Textures/texture_pbr_20250901.texture_pbr_20250901"
+        },
+        {
+          "name": "MetallicRoughnessTexture",
+          "texture": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/Textures/texture_pbr_20250901_meta_re_pbr_20250901_roughness.texture_pbr_20250901_meta_re_pbr_20250901_roughness"
+        }
+      ]
+    }
+  ],
+  "textures": [
+    {
+      "path": "/Game/Imported/11-22-40-854-asset_20261212-112240-854_68c0b42ed30f_d03f131f-bear_hearts_model_98094336/Textures/texture_pbr_20250901_normal.texture_pbr_20250901_normal",
+      "class": "Texture2D",
+      "size": [
+        4096,
+        4096
+      ],
+      "srgb": false
+    },
+    {
+      "path": "/Game/Imported/11-22-40-854-asset_20261212-112240-854_68c0b42ed30f_d03f131f-bear_hearts_model_98094336/Textures/texture_pbr_20250901.texture_pbr_20250901",
+      "class": "Texture2D",
+      "size": [
+        4096,
+        4096
+      ],
+      "srgb": true
+    },
+    {
+      "path": "/Game/Imported/11-22-40-854-asset_20261212-112240-854_68c0b42ed30f_d03f131f-bear_hearts_model_98094336/Textures/texture_pbr_20250901_met_e_pbr_20250901_roughness.texture_pbr_20250901_met_e_pbr_20250901_roughness",
+      "class": "Texture2D",
+      "size": [
+        4096,
+        4096
+      ],
+      "srgb": false
+    },
+    {
+      "path": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/Textures/texture_pbr_20250901.texture_pbr_20250901",
+      "class": "Texture2D",
+      "size": [
+        32,
+        32
+      ],
+      "srgb": true
+    },
+    {
+      "path": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/Textures/texture_pbr_20250901_meta_re_pbr_20250901_roughness.texture_pbr_20250901_meta_re_pbr_20250901_roughness",
+      "class": "Texture2D",
+      "size": [
+        32,
+        32
+      ],
+      "srgb": false
+    },
+    {
+      "path": "/Game/Imported/20-42-34-094-asset_20261207-204234-094_594479fcee17_36b567ec-generated_model_01994240/Textures/texture_pbr_20250901_normal.texture_pbr_20250901_normal",
+      "class": "Texture2D",
+      "size": [
+        32,
+        32
+      ],
+      "srgb": false
+    }
+  ],
+  "saved": true,
+  "errors": []
+}

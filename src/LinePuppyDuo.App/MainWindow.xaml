@@ -587,6 +587,10 @@
                                                HorizontalAlignment="Right" VerticalAlignment="Center"
                                                FontWeight="SemiBold" FontSize="12.5" />
                                 </Grid>
+                                <CheckBox Grid.Column="0" Grid.ColumnSpan="3" Margin="0,10,0,0"
+                                          Content="使用 3D 小狗（Unreal 渲染的 13 态动画）"
+                                          IsChecked="{Binding PetTab.Use3DArtwork, Mode=TwoWay}"
+                                          VerticalAlignment="Center" />
                                 <TextBlock Style="{StaticResource PuppyHint}" Margin="0,4,0,0" TextWrapping="Wrap"
                                            Text="范围：大小 50%–150%，透明度 30%–100%。数值会立即保存。" />
                                 <TextBlock Style="{StaticResource PuppyHint}" Margin="0,2,0,0" TextWrapping="Wrap"

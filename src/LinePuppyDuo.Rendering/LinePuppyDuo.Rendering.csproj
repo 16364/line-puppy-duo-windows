@@ -20,6 +20,11 @@
   <ItemGroup>
     <EmbeddedResource Include="Assets\puppy_maltese.png" LogicalName="LinePuppyDuo.Rendering.Assets.puppy_maltese.png" />
     <EmbeddedResource Include="Assets\puppy_retriever.png" LogicalName="LinePuppyDuo.Rendering.Assets.puppy_retriever.png" />
+    <!-- The 3D sprite sheets rendered in Unreal (Unreal/Tools/rig). -->
+    <EmbeddedResource Include="Assets\3d\*.png">
+      <LogicalName>LinePuppyDuo.Rendering.Assets.3d.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Assets\3d\sprites.json" LogicalName="LinePuppyDuo.Rendering.Assets.3d.sprites.json" />
   </ItemGroup>
 
 </Project>

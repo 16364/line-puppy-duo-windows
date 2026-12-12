@@ -77,6 +77,16 @@ public sealed record AppSettings
     public bool AutonomousWalkEnabled { get; init; } = true;
 
     /// <summary>
+    /// Whether the pet is drawn with the 3D sprite sheets (rendered in
+    /// Unreal) instead of the flat cutout artwork.
+    /// </summary>
+    /// <remarks>
+    /// The 3D puppy carries the 13 state animations as sprite sheets; the
+    /// flat artwork only fakes them with transforms and particles.
+    /// </remarks>
+    public bool Use3DArtwork { get; init; } = true;
+
+    /// <summary>
     /// v1.5.2: memory mode feeds recent chat history back into AI requests.
     /// </summary>
     public bool MemoryEnabled { get; init; } = true;
