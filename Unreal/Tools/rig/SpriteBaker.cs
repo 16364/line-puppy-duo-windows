@@ -102,18 +102,20 @@ public static class SpriteBaker
                 denom + ")");
         }
 
-        // The editor draws its floor grid into the viewport; those lines are
-        // dim, but they survive the difference matte (they cover most of the
-        // backdrop).  Everything outside the lit silhouette is cleared, which
-        // takes the grid away and keeps the soft edge.
+        // The editor draws its floor grid into the viewport.  Those lines
+        // survive the difference matte (they cover the backdrop), so the
+        // silhouette is found separately: against the blue backdrop the
+        // character is warm, the grid and the backdrop are not.  The test
+        // does not depend on how bright the scene is.
+        int backdropRed = b1.Data[corner + 2];
         bool[] lit = new bool[cw * ch];
         for (int y = 0; y < ch; y++)
         {
-            int src = (y + cy) * b2.Stride + cx * 4;
+            int src = (y + cy) * b1.Stride + cx * 4;
             for (int x = 0; x < cw; x++)
             {
                 int s = src + x * 4;
-                lit[y * cw + x] = b2.Data[s] + b2.Data[s + 1] + b2.Data[s + 2] > 400;
+                lit[y * cw + x] = b1.Data[s + 2] - backdropRed > 30;
             }
         }
 
@@ -123,14 +125,14 @@ public static class SpriteBaker
             for (int x = 0; x < cw; x++)
             {
                 bool any = false;
-                for (int dy = -2; dy <= 2 && !any; dy++)
+                for (int dy = -4; dy <= 4 && !any; dy++)
                 {
                     int yy = y + dy;
                     if (yy < 0 || yy >= ch)
                     {
                         continue;
                     }
-                    for (int dx = -2; dx <= 2; dx++)
+                    for (int dx = -4; dx <= 4; dx++)
                     {
                         int xx = x + dx;
                         if (xx < 0 || xx >= cw)

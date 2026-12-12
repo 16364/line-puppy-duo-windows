@@ -11,3 +11,6 @@ Saved/
 # Generated models, sprite bakes and captures (reproducible, see Tools/rig)
 Tools/_out/
 Tools/rig/_captures/
+Tools/rig/_bake_job.json
+Tools/rig/_bake_job.json.crop.txt
+Tools/rig/_crop_*.txt

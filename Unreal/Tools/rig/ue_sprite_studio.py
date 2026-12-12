@@ -121,10 +121,12 @@ def main():
     # One directional key light only: several directional lights make the
     # editor draw a warning text into the viewport, which would end up in the
     # sprite sheets. The fill and the rim are point lights.
+    # The lights are deliberately weak: the models already have bright
+    # PBR textures, and a stronger key washes the colours out.
     lights = (("KeyLight", "/Script/Engine.DirectionalLight", vec(0, 600, 400),
-               {"pitch": -38, "yaw": -58, "roll": 0}, 1.6),
-              ("FillLight", "/Script/Engine.PointLight", vec(-360, 240, 170), None, 250.0),
-              ("RimLight", "/Script/Engine.PointLight", vec(360, 180, 300), None, 200.0))
+               {"pitch": -38, "yaw": -58, "roll": 0}, 0.45),
+              ("FillLight", "/Script/Engine.PointLight", vec(-360, 240, 170), None, 28.0),
+              ("RimLight", "/Script/Engine.PointLight", vec(360, 180, 300), None, 22.0))
     for name, cls, loc, rot, intensity in lights:
         actor = place(ue, name, cls, loc, rot=rot)
         if actor:
