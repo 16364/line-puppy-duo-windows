@@ -124,17 +124,50 @@ def crop_for(size, char):
     return [left, top, side, side]
 
 
+_ACTOR_REFS = {}
+
+
+def find_actor(shooter, label):
+    """Resolves an actor label to its path - once, then cached."""
+    if label not in _ACTOR_REFS:
+        found = shooter.ue.find(label)
+        if not found:
+            raise RuntimeError("actor %s not found" % label)
+        first = found[0]
+        _ACTOR_REFS[label] = first["refPath"] if isinstance(first, dict) else first
+    return _ACTOR_REFS[label]
+
+
 def place_characters(shooter, char):
     """Puts the puppy that is rendered into the frame and parks the other one."""
     for name, visible in ((CHAR_ACTOR[char], True), (OTHER_ACTOR[char], False)):
-        found = shooter.ue.find(name)
-        if not found:
-            raise RuntimeError("actor %s not found" % name)
+        actor = find_actor(shooter, name)
         shooter.ue.call(ACT, "set_actor_transform", {
-            "actor": found[0], "worldspace": True,
+            "actor": actor, "worldspace": True,
             "xform": {"location": {"x": 0, "y": 0, "z": 0 if visible else -4000},
                       "rotation": {"pitch": 0, "yaw": 0, "roll": 0},
                       "scale": {"x": 1, "y": 1, "z": 1}}})
+
+
+def park_other(shooter, char):
+    """Parks the puppy that must not be in the frame.
+
+    The level sequence drives the transform of *both* puppies, so a parking
+    that happens before the evaluate is undone by it: the parked puppy pops
+    back into the shot and the sheet ends up with two dogs in it - the one in
+    front and the one behind it. That is how the white sheets ended up
+    showing the tan puppy, with the white one peeking out behind it.
+
+    Parking therefore has to happen *after* the evaluate and right before the
+    capture. The lookup is cached, so the extra round trip per frame costs
+    nothing but the transform update itself.
+    """
+    actor = find_actor(shooter, OTHER_ACTOR[char])
+    shooter.ue.call(ACT, "set_actor_transform", {
+        "actor": actor, "worldspace": True,
+        "xform": {"location": {"x": 0, "y": 0, "z": -4000},
+                  "rotation": {"pitch": 0, "yaw": 0, "roll": 0},
+                  "scale": {"x": 1, "y": 1, "z": 1}}})
 
 
 shooter = None
@@ -164,6 +197,8 @@ def capture_state(char, state):
     start = layout()[state][0]
     os.makedirs(CAPTURE_DIR, exist_ok=True)
     pairs = []
+    blue_sizes = []
+    black_sizes = []
     size = None
     for backdrop in ("blue", "black"):
         # only one backdrop may stand in the frame - two planes at the same
@@ -179,11 +214,25 @@ def capture_state(char, state):
                     raise RuntimeError("the editor is in play mode - the captures would be wrong")
             shooter.ue.call(SEQ, "set_playhead_frame", {"frame": seq_frame})
             shooter.ue.call(SEQ, "force_evaluate", {})
+            # The evaluate puts the parked puppy back into the shot, so it has
+            # to be parked again before the frame is captured.
+            park_other(shooter, char)
             path = os.path.join(CAPTURE_DIR, "%s_%s_%02d_%s.png" % (char, state, i, backdrop))
             size = shooter.capture(path)
             if backdrop == "blue":
+                blue_sizes.append(size)
                 pairs.append({"blue": path, "black": os.path.join(
                     CAPTURE_DIR, "%s_%s_%02d_black.png" % (char, state, i))})
+            else:
+                black_sizes.append(size)
+    # the blue and the black shot of a frame have to have the same size -
+    # the matte subtracts them from each other
+    if blue_sizes != black_sizes:
+        raise RuntimeError(
+            "the viewport changed its size during the capture: %s vs %s" % (
+                blue_sizes[0] if blue_sizes else None,
+                black_sizes[0] if black_sizes else None))
+
     out = os.path.join(OUT_ASSETS, "%s_%s.png" % (char, state))
     job = {"pairs": pairs, "size": SPRITE_SIZE, "out": out,
            "char_height_m": CHAR_HEIGHT_M[char],
@@ -191,9 +240,19 @@ def capture_state(char, state):
     # every state of a character shares the crop of the first one, so the
     # sheets line up with each other
     job["crop_file"] = os.path.join(HERE, "_crop_%s.txt" % char)
-    if state != ORDER[0] and os.path.exists(job["crop_file"]):
-        with open(job["crop_file"], encoding="utf-8-sig") as fh:
-            job["crop"] = [int(v) for v in fh.read().strip().split(",")]
+    # The crop belongs to the capture size. A viewport that changed its size
+    # (the editor window was resized, a panel opened) shifts the framing, and
+    # a crop that was calibrated for the old size no longer fits into the
+    # images - the bake dies with "index outside the bounds". So the crop is
+    # only reused when the capture still has the size it was calibrated for;
+    # otherwise the baker calibrates a fresh one.
+    size_file = job["crop_file"] + ".size"
+    if state != ORDER[0] and os.path.exists(job["crop_file"]) and os.path.exists(size_file):
+        with open(size_file, encoding="utf-8") as fh:
+            calibrated_for = fh.read().strip()
+        if calibrated_for == "%dx%d" % (blue_sizes[0][0], blue_sizes[0][1]):
+            with open(job["crop_file"], encoding="utf-8-sig") as fh:
+                job["crop"] = [int(v) for v in fh.read().strip().split(",")]
     with open(JOB_FILE, "w", encoding="utf-8") as fh:
         json.dump(job, fh)
     try:
@@ -203,6 +262,10 @@ def capture_state(char, state):
     except subprocess.CalledProcessError as exc:
         print("bake failed:", exc)
         raise
+    # remember the size the crop was calibrated for, so the next state can
+    # tell whether it may reuse it
+    with open(size_file, "w", encoding="utf-8") as fh:
+        fh.write("%dx%d" % (blue_sizes[0][0], blue_sizes[0][1]))
     print("%s %s -> %s (%d frames, capture %dx%d)" % (
         char, state, out, frames, size[0], size[1]))
     return True
@@ -225,6 +288,14 @@ def main():
             for state in ORDER:
                 if not render_state(char, state):
                     failed.append("%s %s" % (char, state))
+    elif len(args) == 1:
+        # every state of one character - the full run does not fit into a
+        # single time budget
+        char = args[0]
+        place_characters(shooter, char)
+        for state in ORDER:
+            if not render_state(char, state):
+                failed.append("%s %s" % (char, state))
     else:
         char, state = args[0], args[1]
         place_characters(shooter, char)

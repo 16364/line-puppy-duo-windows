@@ -303,20 +303,22 @@ public sealed class MainViewModel : ObservableObject
     /// <param name="character">The character.</param>
     public void SelectCharacter(PuppyCharacter character)
     {
-        if (character == _settings.SelectedCharacter)
+        // The overlay has a character of its own and only adopts the persisted
+        // one when it starts, so the two can drift apart. The card that is
+        // clicked therefore has to be pushed to the pet even when it is
+        // already the persisted character - otherwise clicking that card
+        // would do nothing at all.
+        var shown = Pet.Character;
+        if (character == _settings.SelectedCharacter && shown == character)
         {
             return;
         }
 
-        var previous = Pet.Character;
         Settings.SetCharacter(character);
 
-        // The Kotlin original also pushes the selection into the running
-        // overlay. DesktopPet only exposes "switch to the other one", so use
-        // it when the running pet shows the previous character.
-        if (Pet.IsRunning && previous != character)
+        if (Pet.IsRunning && shown != character)
         {
-            Pet.SwitchCharacter();
+            Pet.SwitchTo(character);
         }
 
         Report(NoticeKind.Success, $"已切换到 {PuppyCharacterInfo.Label(character)}。");
@@ -325,7 +327,10 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Switches to the other character on the desktop and in the settings.</summary>
     public void SwitchCharacterNow()
     {
-        var next = PuppyCharacterInfo.Other(_settings.SelectedCharacter);
+        // Toggle away from the character the pet actually shows, not from the
+        // persisted one - the two are not always the same.
+        var next = PuppyCharacterInfo.Other(
+            Pet.IsRunning ? Pet.Character : _settings.SelectedCharacter);
         Settings.SetCharacter(next);
         Pet.SwitchCharacter();
         Report(NoticeKind.Info, $"换伙伴：{PuppyCharacterInfo.Label(next)} 上场。");
@@ -413,7 +418,10 @@ public sealed class MainViewModel : ObservableObject
             Pet.Start();
 
             // The overlay starts with its own defaults; push the persisted
-            // appearance right away so the slider values are honoured.
+            // appearance right away so the slider values are honoured. The
+            // character belongs to it as well: without this the pet would
+            // always come up as the Maltese, no matter what is stored.
+            Pet.SetCharacter(_settings.SelectedCharacter);
             Pet.SizeScale = _settings.PetScale;
             Pet.Opacity = _settings.PetAlpha;
             IsPetRunning = Pet.IsRunning;

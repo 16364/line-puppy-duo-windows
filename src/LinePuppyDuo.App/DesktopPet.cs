@@ -419,6 +419,34 @@ public sealed class DesktopPet : IDisposable
         });
     }
 
+    /// <summary>
+    /// Sets the character without the "poof" effect.
+    /// </summary>
+    /// <remarks>
+    /// The pet starts with the Maltese and only adopts the persisted
+    /// character when the panel says so - the cloud of smoke that comes with
+    /// a switch would be noise on every start. The character is published
+    /// right away, so a pet that has not drawn its first frame yet picks it
+    /// up when the animator is built.
+    /// </remarks>
+    /// <param name="character">The character that has to be on screen.</param>
+    public void SetCharacter(PuppyCharacter character)
+    {
+        _characterValue = character;
+        PostToRenderThread(() =>
+        {
+            if (_animator is null)
+            {
+                // The animator is built on the first frame with the character
+                // that is already published, so there is nothing to do.
+                return;
+            }
+
+            _animator.SetCharacter(character);
+            _characterValue = _animator.Character;
+        });
+    }
+
     /// <summary>Plays one of the 13 animations, for the control-panel preview.</summary>
     public void Preview(PuppyState state) =>
         PostToRenderThread(() => _animator?.PlayState(state));
