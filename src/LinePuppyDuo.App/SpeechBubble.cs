@@ -597,24 +597,16 @@ public sealed class SpeechBubble : IDisposable
         {
             canvas.Clear(SKColors.Transparent);
 
-            // The fade is a save-layer alpha so the whole bubble - paper, ink and
-            // tail - fades as one picture. Fading each paint separately would let
-            // the body show through the tail while the alpha drops.
-            using (var fadePaint = new SKPaint
-            {
-                Color = new SKColor(255, 255, 255, (byte)Math.Clamp(_alpha, 0, 255)),
-                IsAntialias = true,
-            })
-            {
-                canvas.SaveLayer(new SKRect(0, 0, width, height), fadePaint);
-            }
-
             _renderer.DrawBubble(canvas, width, height, _tailAtTop, _tailCenterX, (float)_dpiScale);
 
             var centerX = (_padding.Left + (width - _padding.Right)) / 2f;
             BubbleRenderer.DrawText(canvas, _lines, paint, centerX);
-            canvas.Restore();
         }
+
+        // The fade is applied to the whole window, so paper, ink and tail fade
+        // as one picture. Fading each paint separately would let the body show
+        // through the tail while the alpha drops.
+        _window.SetAlpha((byte)Math.Clamp(_alpha, 0, 255));
 
         unsafe
         {

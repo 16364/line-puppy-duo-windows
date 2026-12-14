@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using LinePuppyDuo.Platform.Diagnostics;
@@ -100,10 +101,59 @@ public sealed class OverlayWindow : IDisposable
     private int _windowX;
     private int _windowY;
     private volatile bool _running;
+
+    /// <summary>
+    /// True once the render thread has left its loop.
+    /// </summary>
+    /// <remarks>
+    /// The loop can end without anybody asking it to: a failed wait, an
+    /// exception in the frame callback that escaped the guard, or the window
+    /// being destroyed from the outside. The owner has to be able to tell
+    /// that apart from "still running".
+    /// </remarks>
+    private volatile bool _renderThreadExited;
+
+    /// <summary>True while the thread is running and has not been disposed.</summary>
+    private bool _disposed;
+
     private Action<IntPtr, int>? _onFrame;
     private Exception? _startupError;
     private bool _presentErrorLogged;
-    private byte _constantAlpha = 255;
+
+    /// <summary>
+    /// The opacity of the whole window, applied through
+    /// <c>UpdateLayeredWindow</c>'s <c>SourceConstantAlpha</c>.
+    /// </summary>
+    /// <remarks>
+    /// Written by the UI thread and read by the render thread, so it has to
+    /// be volatile: the opacity slider has to take effect on the very next
+    /// frame instead of waiting for a command to be queued.
+    /// </remarks>
+    private volatile byte _constantAlpha = 255;
+
+    /// <summary>
+    /// True once a frame has really been presented to the compositor.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A layered window that is shown before its first
+    /// <c>UpdateLayeredWindow</c> paints an undefined surface over the
+    /// desktop - on this machine plainly black. The very first frames are
+    /// also the slowest ones (a sprite sheet has to be decoded), so that
+    /// window would sit there as a black rectangle for a good part of a
+    /// second.
+    /// </para>
+    /// <para>
+    /// The window therefore stays hidden until there is something to show.
+    /// </para>
+    /// </remarks>
+    private bool _presented;
+
+    /// <summary>
+    /// True while the window wants to be on screen but has nothing to show
+    /// yet.
+    /// </summary>
+    private bool _showPending;
     private int _renderThreadId;
     private int _frameIntervalTicks = FrameIntervalTicks;
     private long _tickCounter;
@@ -156,6 +206,39 @@ public sealed class OverlayWindow : IDisposable
     /// </remarks>
     public bool IsVisible => _isVisible;
 
+    /// <summary>
+    /// True while the render thread is alive and the native window exists.
+    /// </summary>
+    /// <remarks>
+    /// An overlay can die without the application noticing it: the render
+    /// thread ends and the native window is destroyed with it, while the
+    /// managed side still holds a handle that points nowhere. A pet that is
+    /// "running" in that state is invisible on the screen, and a start
+    /// request that only looks at the handle would do nothing - which is
+    /// exactly how the panel's start button could be turned into a dead end.
+    /// </remarks>
+    public bool IsAlive
+    {
+        get
+        {
+            if (_disposed)
+            {
+                // A disposed overlay is gone, even while its render thread
+                // is still winding down in the background. Answering "yes"
+                // here would keep the pet from being rebuilt.
+                return false;
+            }
+
+            if (_renderThreadExited)
+            {
+                return false;
+            }
+
+            var window = Volatile.Read(ref _window);
+            return window != Null && NativeMethods.IsWindow(window);
+        }
+    }
+
     public int PixelWidth => _pixelWidth;
 
     public int PixelHeight => _pixelHeight;
@@ -201,7 +284,15 @@ public sealed class OverlayWindow : IDisposable
             Priority = ThreadPriority.Normal,
         };
         _thread.Start();
-        _started.Wait();
+
+        // The wait needs a timeout: a render thread that never reaches its
+        // first frame would freeze the caller - the WPF UI thread - for
+        // good, and the application would stop answering altogether.
+        if (!_started.Wait(TimeSpan.FromSeconds(5)))
+        {
+            throw new InvalidOperationException(
+                "The overlay window did not start within five seconds.");
+        }
 
         // The render loop swallows its own exceptions so a crashing frame
         // cannot take the process down, but a failure during start-up has to
@@ -238,20 +329,19 @@ public sealed class OverlayWindow : IDisposable
     {
         get
         {
-            var position = (0, 0);
-            Post(() =>
+            // GetWindowRect is a plain query into the window manager, so it
+            // can be answered from any thread. Asking the render thread
+            // instead would hand back the position of the last queued
+            // command - which is usually (0,0) by the time the caller reads
+            // it, and would put the pet in the top left corner of the
+            // desktop.
+            var window = Volatile.Read(ref _window);
+            if (window != Null && NativeMethods.GetWindowRect(window, out var rect))
             {
-                if (NativeMethods.GetWindowRect(_window, out var rect))
-                {
-                    position = (rect.Left, rect.Top);
-                }
-            });
+                return (rect.Left, rect.Top);
+            }
 
-            // Post() is asynchronous, so the value is only filled in when the
-            // render thread got to it. Reading it back is therefore only
-            // reliable when the caller waits for the queue - which is why the
-            // pet tracks its own position instead.
-            return position;
+            return (0, 0);
         }
     }
 
@@ -309,7 +399,25 @@ public sealed class OverlayWindow : IDisposable
         Post(() =>
         {
             _isVisible = visible;
-            NativeMethods.ShowWindow(_window, visible ? NativeMethods.SW_SHOWNOACTIVATE : NativeMethods.SW_HIDE);
+
+            if (!visible)
+            {
+                NativeMethods.ShowWindow(_window, NativeMethods.SW_HIDE);
+                _showPending = false;
+                return;
+            }
+
+            // A layered window that is shown before its first
+            // UpdateLayeredWindow paints an undefined - black - surface over
+            // the desktop. The window therefore waits for the first frame
+            // that has really been presented.
+            if (!_presented)
+            {
+                _showPending = true;
+                return;
+            }
+
+            NativeMethods.ShowWindow(_window, NativeMethods.SW_SHOWNOACTIVATE);
         });
 
     /// <summary>
@@ -321,7 +429,7 @@ public sealed class OverlayWindow : IDisposable
     /// counterpart of Android's <c>LayoutParams.alpha</c> on the overlay
     /// window.
     /// </remarks>
-    public void SetAlpha(byte alpha) => Post(() => _constantAlpha = alpha);
+    public void SetAlpha(byte alpha) => _constantAlpha = alpha;
 
     /// <summary>
     /// Resizes the window. The pixel buffer is recreated, so it may only be
@@ -380,46 +488,98 @@ public sealed class OverlayWindow : IDisposable
 
     public void Dispose()
     {
-        if (!_running)
+        if (_disposed)
         {
+            return;
+        }
+
+        _disposed = true;
+
+        if (_renderThreadExited)
+        {
+            // The render thread is already gone and has released the native
+            // resources itself. There is nothing to stop any more, and the
+            // start event is left alone: the thread may still be inside its
+            // own finally block, and disposing it now would make that block
+            // throw on a background thread.
+            _thread = null;
             return;
         }
 
         _running = false;
 
-        // Wake the message loop up.
+        // The window goes away at once: the render thread destroys it when
+        // its loop ends, and that can take a frame or two. Until then the pet
+        // would still be on the screen although the user just put it away.
         var window = Volatile.Read(ref _window);
         if (window != Null)
         {
+            NativeMethods.ShowWindow(window, NativeMethods.SW_HIDE);
+
+            // Wake the message loop up.
             NativeMethods.PostMessage(window, NativeMethods.WM_QUIT, IntPtr.Zero, IntPtr.Zero);
         }
 
-        var thread = _thread;
-        if (thread is null)
+        var thread = Volatile.Read(ref _thread);
+        if (thread is null || !thread.IsAlive)
         {
+            Volatile.Write(ref _thread, null);
             return;
         }
 
-        // The render thread stops within a millisecond of the WM_QUIT, so one
-        // second is a generous upper bound. The caller is usually the UI
-        // thread, and three overlays times a long timeout would block it for
-        // long enough for Windows to declare the application hung.
-        var joined = thread.Join(TimeSpan.FromSeconds(1));
-
-        // The render thread sets the start event again when it finishes. If it
-        // did not stop in time, disposing the event now would make that Set()
-        // throw - and an exception on a background thread terminates the whole
-        // process. Leaving the event alone is harmless: it only holds a kernel
-        // handle that the finalizer will release.
-        if (!joined && thread.IsAlive)
+        // The render thread must not be waited for on the calling thread: the
+        // caller is usually the WPF UI thread, and three overlays times a one
+        // second timeout is long enough for Windows to declare the whole
+        // application hung - which is exactly what "the app stops responding"
+        // looks like when the pet is stopped or restarted.
+        //
+        // The render thread releases the native resources itself when its
+        // loop ends, so all that is left here is to let it finish in the
+        // background. The start event is left alone as well: the thread may
+        // still be inside its own finally block, and disposing the event now
+        // would make that block throw on a background thread.
+        ThreadPool.QueueUserWorkItem(_ =>
         {
-            Diagnostics.OverlayLog.Write(
-                "overlay: the render thread did not stop within the timeout");
-            return;
+            try
+            {
+                if (thread.Join(TimeSpan.FromSeconds(5)))
+                {
+                    Volatile.Write(ref _thread, null);
+                }
+                else
+                {
+                    Diagnostics.OverlayLog.Write(
+                        "overlay: the render thread did not stop within the timeout");
+                }
+            }
+            catch (Exception exception)
+            {
+                Diagnostics.OverlayLog.Write(
+                    "overlay: the render thread could not be joined", exception);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Waits for the render thread to end.
+    /// </summary>
+    /// <remarks>
+    /// The normal stop path does not wait: the render thread releases the
+    /// native resources itself. This is for the owner of those resources -
+    /// the Skia objects the frame callback draws with must not be released
+    /// while the thread is still drawing with them.
+    /// </remarks>
+    /// <param name="timeout">How long to wait at most.</param>
+    /// <returns>True when the thread has ended.</returns>
+    public bool WaitForExit(TimeSpan timeout)
+    {
+        var thread = Volatile.Read(ref _thread);
+        if (thread is null || !thread.IsAlive)
+        {
+            return true;
         }
 
-        _thread = null;
-        _started.Dispose();
+        return thread.Join(timeout);
     }
 
     // ---- Render thread ---------------------------------------------------
@@ -541,7 +701,18 @@ public sealed class OverlayWindow : IDisposable
         finally
         {
             CleanupNativeResources();
-            _started.Set();
+            _renderThreadExited = true;
+
+            try
+            {
+                _started.Set();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The owner disposed the start event while this thread was
+                // finishing. Throwing here would take the whole process down
+                // over a handle that is already gone.
+            }
         }
     }
 
@@ -673,11 +844,26 @@ public sealed class OverlayWindow : IDisposable
                 ref source,
                 0,
                 ref blend,
-                NativeMethods.ULW_ALPHA)
-            && !_presentErrorLogged)
+                NativeMethods.ULW_ALPHA))
         {
-            _presentErrorLogged = true;
-            OverlayLog.Write($"UpdateLayeredWindow failed: {Marshal.GetLastWin32Error()}");
+            if (!_presentErrorLogged)
+            {
+                _presentErrorLogged = true;
+                OverlayLog.Write($"UpdateLayeredWindow failed: {Marshal.GetLastWin32Error()}");
+            }
+
+            // Nothing reached the compositor, so there is still nothing to
+            // show: the window stays hidden.
+            return;
+        }
+
+        // There is a picture on the screen now, so the window may be shown.
+        _presented = true;
+
+        if (_showPending && _isVisible)
+        {
+            _showPending = false;
+            NativeMethods.ShowWindow(_window, NativeMethods.SW_SHOWNOACTIVATE);
         }
     }
 
@@ -777,6 +963,17 @@ public sealed class OverlayWindow : IDisposable
             pixelWidth,
             pixelHeight,
             NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOZORDER);
+
+        // Between the resize and the next frame the window has a new size but
+        // no new picture, and what the desktop shows in that gap is
+        // undefined - a black rectangle. The window is therefore hidden for
+        // that one frame and shown again as soon as the new buffer has been
+        // presented.
+        if (_isVisible)
+        {
+            NativeMethods.ShowWindow(_window, NativeMethods.SW_HIDE);
+            _showPending = true;
+        }
     }
 
     /// <summary>
@@ -823,8 +1020,29 @@ public sealed class OverlayWindow : IDisposable
             return false;
         }
 
+        // A fresh DIB section holds whatever the memory pool handed out. The
+        // part of the buffer that the next frame does not paint would be
+        // presented as an opaque black block, so a new buffer always starts
+        // out transparent.
+        ClearBits(bits, width * height * 4);
+
         previous = NativeMethods.SelectObject(_memoryDc, bitmap);
         return true;
+    }
+
+    /// <summary>
+    /// Zeroes a block of memory.
+    /// </summary>
+    /// <param name="bits">The address of the block.</param>
+    /// <param name="byteCount">Its size, in bytes.</param>
+    private static unsafe void ClearBits(IntPtr bits, int byteCount)
+    {
+        if (bits == Null || byteCount <= 0)
+        {
+            return;
+        }
+
+        new Span<byte>((void*)bits, byteCount).Clear();
     }
 
     private void CreatePixelBuffer(int width, int height)

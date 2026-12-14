@@ -186,6 +186,20 @@ internal static class NativeMethods
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool DestroyWindow(IntPtr hWnd);
 
+    /// <summary>
+    /// True while the handle still refers to a window.
+    /// </summary>
+    /// <remarks>
+    /// A layered overlay can die without the application noticing: the render
+    /// thread ends (a failed wait, an exception) and the native window is
+    /// destroyed with it. The managed side then still holds a handle that
+    /// points nowhere, and every "is it alive?" question answered from the
+    /// handle alone would say yes.
+    /// </remarks>
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindow(IntPtr hWnd);
+
     [DllImport("user32.dll")]
     public static extern int GetMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
 

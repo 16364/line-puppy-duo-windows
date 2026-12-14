@@ -1083,7 +1083,9 @@
                          Fill="{Binding IsPetRunning, Converter={StaticResource PuppyRunStateBrushConverter}}" />
                 <TextBlock Grid.Column="1" Text="{Binding StatusText}" Style="{StaticResource PuppyHint}"
                            VerticalAlignment="Center" Margin="8,0,12,0" TextTrimming="CharacterEllipsis" />
-                <TextBlock Grid.Column="2" Text="v0.6 · P6" Style="{StaticResource PuppyHint}"
+                <TextBlock Grid.Column="2"
+                           Text="{Binding AboutTab.Version, StringFormat='v{0}'}"
+                           Style="{StaticResource PuppyHint}"
                            VerticalAlignment="Center" />
             </Grid>
         </Border>

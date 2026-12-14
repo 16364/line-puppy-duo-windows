@@ -46,8 +46,12 @@ public sealed class PetTabViewModel : ObservableObject
             _owner.SelectCharacter(character);
         });
 
-        StartCommand = new RelayCommand(_owner.StartPet, () => !_isRunning);
-        StopCommand = new RelayCommand(_owner.StopPet, () => _isRunning);
+        // The run buttons stay enabled whatever the pet is doing. A button
+        // that is greyed out because a flag drifted out of sync is a dead
+        // end: the user clicks it, nothing happens, and the pet never comes
+        // back. The commands report what the pet was really doing instead.
+        StartCommand = new RelayCommand(_owner.StartPet);
+        StopCommand = new RelayCommand(_owner.StopPet);
         ToggleRunCommand = new RelayCommand(() =>
         {
             if (_isRunning)
@@ -59,7 +63,7 @@ public sealed class PetTabViewModel : ObservableObject
                 _owner.StartPet();
             }
         });
-        SwitchCharacterCommand = new RelayCommand(_owner.SwitchCharacterNow, () => _isRunning);
+        SwitchCharacterCommand = new RelayCommand(_owner.SwitchCharacterNow);
         PreviewCommand = new RelayCommand(parameter =>
         {
             if (parameter is ActionPreviewViewModel cell)
@@ -118,7 +122,11 @@ public sealed class PetTabViewModel : ObservableObject
         get => _isRunning;
         set
         {
-            if (SetProperty(ref _isRunning, value))
+            var changed = SetProperty(ref _isRunning, value);
+
+            RaiseCanExecuteChanged();
+
+            if (changed)
             {
                 OnPropertiesChanged(
                     nameof(RunStateText),
@@ -126,6 +134,18 @@ public sealed class PetTabViewModel : ObservableObject
                     nameof(PrimaryActionText));
             }
         }
+    }
+
+    /// <summary>
+    /// Tells the bound buttons to ask their commands again whether they may
+    /// run.
+    /// </summary>
+    public void RaiseCanExecuteChanged()
+    {
+        StartCommand.RaiseCanExecuteChanged();
+        StopCommand.RaiseCanExecuteChanged();
+        ToggleRunCommand.RaiseCanExecuteChanged();
+        SwitchCharacterCommand.RaiseCanExecuteChanged();
     }
 
     /// <summary>"桌宠正在陪伴你" / "桌宠已收起".</summary>

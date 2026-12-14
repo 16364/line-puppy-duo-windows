@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using LinePuppyDuo.Platform.Windows;
 using Xunit;
 
@@ -222,6 +224,153 @@ public sealed class OverlayWindowTest
         window!.SetVisible(false);
         Assert.True(WaitFor(() => !window!.IsVisible), "the window did not become hidden again");
     }
+
+    [Fact]
+    public void TheOverlayTellsWhetherItIsStillAlive()
+    {
+        using var window = TryCreate("LinePuppyDuoTestAlive");
+
+        var started = TryStart(window, (pixels, stride) => { });
+
+        if (!started)
+        {
+            return;
+        }
+
+        // A running overlay has to say so: the pet's owner asks this before
+        // it decides whether the pet is on the screen.
+        Assert.True(window!.IsAlive, "a running overlay must report itself alive");
+
+        window.Dispose();
+
+        // And a dead one has to say that too. An overlay whose render thread
+        // ended leaves a handle that points nowhere; treating that as "still
+        // running" is what made the panel's start button do nothing.
+        Assert.False(window.IsAlive, "a disposed overlay must not report itself alive");
+    }
+
+    [Fact]
+    public void TheWindowIsNotShownBeforeTheFirstFrameIsPresented()
+    {
+        using var window = TryCreate("LinePuppyDuoTestFirstFrame");
+
+        var inFrame = new ManualResetEventSlim(false);
+        var release = new ManualResetEventSlim(false);
+
+        var started = TryStart(window, (pixels, stride) =>
+        {
+            // Hold the first frame: the window is still waiting for its
+            // picture, so it must not be on the screen yet.
+            inFrame.Set();
+            release.Wait(Timeout);
+        });
+
+        if (!started)
+        {
+            return;
+        }
+
+        window!.SetVisible(true);
+
+        Assert.True(inFrame.Wait(Timeout), "the overlay never drew a frame");
+
+        // A layered window that is shown before its first
+        // UpdateLayeredWindow paints an undefined - black - surface over the
+        // desktop, so it has to stay hidden while the frame is still running.
+        Assert.False(
+            IsWindowVisible(window.Handle),
+            "the window was shown before its first frame had been presented");
+
+        release.Set();
+
+        Assert.True(
+            WaitFor(() => IsWindowVisible(window.Handle)),
+            "the window did not become visible after the first frame");
+    }
+
+    [Fact]
+    public void StoppingTheOverlayDoesNotBlockTheCaller()
+    {
+        using var window = TryCreate("LinePuppyDuoTestStop");
+
+        var release = new ManualResetEventSlim(false);
+        var started = TryStart(window, (pixels, stride) => release.Wait(Timeout));
+
+        if (!started)
+        {
+            return;
+        }
+
+        // The render thread is stuck in the frame callback. The caller - the
+        // WPF UI thread - must not have to wait for it: three overlays times
+        // a one second timeout is what made the application look like it had
+        // stopped responding.
+        var watch = Stopwatch.StartNew();
+        window!.Dispose();
+        var elapsed = watch.ElapsedMilliseconds;
+
+        release.Set();
+
+        Assert.True(
+            elapsed < 500,
+            $"stopping the overlay blocked the caller for {elapsed} ms");
+        Assert.False(window.IsAlive, "a disposed overlay must not report itself alive");
+    }
+
+    [Fact]
+    public void TheNewPixelBufferStartsTransparent()
+    {
+        using var window = TryCreate("LinePuppyDuoTestBuffer");
+
+        var firstFrame = new ManualResetEventSlim(false);
+        var buffer = IntPtr.Zero;
+
+        var started = TryStart(window, (pixels, stride) =>
+        {
+            buffer = pixels;
+            if (!firstFrame.IsSet)
+            {
+                firstFrame.Set();
+            }
+        });
+
+        if (!started)
+        {
+            return;
+        }
+
+        Assert.True(firstFrame.Wait(Timeout), "the overlay never drew a frame");
+
+        // Paint the whole buffer with an opaque colour.
+        var opaque = new byte[140 * 140 * 4];
+        for (var index = 0; index < opaque.Length; index += 4)
+        {
+            opaque[index] = 0xAB;
+            opaque[index + 1] = 0xCD;
+            opaque[index + 2] = 0xEF;
+            opaque[index + 3] = 0xFF;
+        }
+
+        Marshal.Copy(opaque, 0, buffer, opaque.Length);
+
+        var before = buffer;
+        window!.Resize(210, 210);
+
+        Assert.True(
+            WaitFor(() => buffer != before && buffer != IntPtr.Zero),
+            "the pixel buffer was not replaced by the resize");
+
+        // Whatever the next frame does not paint has to be transparent: an
+        // uninitialised buffer is presented as an opaque black block.
+        var head = new byte[64];
+        Marshal.Copy(buffer, head, 0, head.Length);
+        Assert.All(head, value => Assert.Equal(0, value));
+    }
+
+    /// <summary>True while the window is on the screen.</summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
 
     /// <summary>Waits for a condition to become true.</summary>
     private static bool WaitFor(Func<bool> condition)

@@ -31,7 +31,7 @@ namespace LinePuppyDuo.App;
 /// state. They are never handed the animator; they report back through events
 /// that are marshalled onto the WPF dispatcher.</para>
 /// </remarks>
-public sealed class DesktopPet : IDisposable
+public sealed class DesktopPet : IPetOverlay, IDisposable
 {
     /// <summary>
     /// How long a press without a release counts as a long press, in
@@ -132,7 +132,18 @@ public sealed class DesktopPet : IDisposable
     /// </remarks>
     public event Action<DesktopPet>? ChatRequested;
 
-    public bool IsRunning => _window is not null;
+    /// <summary>
+    /// True while the pet is really on the screen.
+    /// </summary>
+    /// <remarks>
+    /// The overlay can die without the application noticing it: its render
+    /// thread ends and the native window is destroyed with it, while the
+    /// managed side still holds the (now dead) overlay object. Answering
+    /// "yes" for that state is what made the panel believe the pet was
+    /// running while nothing was on the screen - and a start request that
+    /// only looked at the handle did nothing at all.
+    /// </remarks>
+    public bool IsRunning => _window is not null && _window.IsAlive;
 
     /// <summary>
     /// The character the pet currently shows.
@@ -304,19 +315,36 @@ public sealed class DesktopPet : IDisposable
     }
 
     /// <summary>Starts the overlay.</summary>
-    public void Start()
+    /// <returns>What the request did.</returns>
+    public PetStartOutcome Start()
     {
         if (_disposed)
         {
             // A disposed pet must not come back to life: Dispose() already
             // tore down the overlay windows and the render thread, and a new
             // Start() would rebuild all of it with nobody left to release it.
-            return;
+            return PetStartOutcome.Unavailable;
         }
+
+        var rebuilt = false;
 
         if (_window is not null)
         {
-            return;
+            if (_window.IsAlive)
+            {
+                // The pet is already on the screen. Saying so is better than
+                // silently doing nothing: the caller can tell the user.
+                return PetStartOutcome.AlreadyRunning;
+            }
+
+            // The overlay died - its render thread ended and the native window
+            // went with it. The handle is worthless, so the whole overlay is
+            // torn down and built again. This is what turns "the pet
+            // vanished and the start button does nothing" into "the pet comes
+            // back".
+            OverlayLog.Write("pet: the overlay window died, the pet is rebuilt");
+            TearDownOverlays();
+            rebuilt = true;
         }
 
         _dpiScale = DisplayMetrics.PrimaryDpiScale;
@@ -367,10 +395,15 @@ public sealed class DesktopPet : IDisposable
 
         // Welcome nudge so the user sees the pet is alive.
         PostToRenderThread(() => _animator?.PlayState(PuppyState.Happy, 1800L));
+
+        return rebuilt ? PetStartOutcome.Rebuilt : PetStartOutcome.Started;
     }
 
     /// <summary>Stops the overlay.</summary>
-    public void Stop()
+    public void Stop() => TearDownOverlays();
+
+    /// <summary>Takes the bubble, the menu and the overlay window down.</summary>
+    private void TearDownOverlays()
     {
         _bubble?.Dispose();
         _bubble = null;
@@ -878,7 +911,14 @@ public sealed class DesktopPet : IDisposable
         }
 
         _disposed = true;
+
+        // The render thread draws with the renderer, the bitmap and the
+        // artwork, so it has to be gone before those are released. Stop()
+        // deliberately does not wait for it - that is what kept the panel
+        // from freezing - so the wait happens here, on the way out.
+        var window = _window;
         Stop();
+        window?.WaitForExit(TimeSpan.FromSeconds(5));
 
         // The renderer owns two native Skia paths. Stop() tore the render
         // thread down, so nothing can draw with them any more and they can

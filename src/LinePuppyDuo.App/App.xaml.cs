@@ -110,7 +110,8 @@ public partial class App : Application
             if (!SingleInstanceGuard.RequestShowPanel())
             {
                 MessageBox.Show(
-                    "线条小狗已经在运行啦～\n在右下角的通知区域（托盘）里可以找到它。",
+                    "线条小狗已经在运行啦～\n在右下角的通知区域（托盘）里可以找到它。\n" +
+                    "如果桌宠没在桌面上，打开控制面板点「启动桌宠」就能让它出来。",
                     "线条小狗",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
@@ -333,6 +334,7 @@ public partial class App : Application
         try
         {
             Pet.Start();
+            RefreshPanelState();
         }
         catch (Exception exception)
         {
@@ -349,11 +351,29 @@ public partial class App : Application
         try
         {
             Pet.Stop();
+            RefreshPanelState();
         }
         catch (Exception exception)
         {
             OverlayLog.Write("tray: the pet could not be stopped", exception);
         }
+    }
+
+    /// <summary>
+    /// Tells the control panel what the pet is doing now.
+    /// </summary>
+    /// <remarks>
+    /// The tray and the panel share one pet. A start or a stop that happened
+    /// in the tray left the panel with the state it had before, and a stale
+    /// state is what turned the panel's「启动桌宠」button into a dead end: its
+    /// command refused to run because the panel still believed the pet was on
+    /// the screen. The panel reads the pet itself now, but it still has to be
+    /// told right away - otherwise the status line is a second out of date.
+    /// </remarks>
+    private static void RefreshPanelState()
+    {
+        var panel = Application.Current?.MainWindow as MainWindow;
+        panel?.RefreshRunState();
     }
 
     /// <summary>

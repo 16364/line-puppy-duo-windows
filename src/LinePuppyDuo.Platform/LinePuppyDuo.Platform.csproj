@@ -6,6 +6,12 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <!--
+      The overlay zeroes its own pixel buffer before handing it to the
+      compositor, so that a freshly created DIB never shows up as an opaque
+      black block. Zeroing a block of native memory needs unsafe code.
+    -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

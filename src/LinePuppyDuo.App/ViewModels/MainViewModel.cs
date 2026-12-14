@@ -81,7 +81,7 @@ public sealed class MainViewModel : ObservableObject
     public MainViewModel(
         Dispatcher? dispatcher = null,
         SettingsStore? settings = null,
-        DesktopPet? pet = null,
+        IPetOverlay? pet = null,
         CharacterArtwork? artwork = null)
     {
         _dispatcher = dispatcher ?? Dispatcher.CurrentDispatcher;
@@ -96,8 +96,12 @@ public sealed class MainViewModel : ObservableObject
 
         _selectedTabCommand = new RelayCommand(SelectTab);
 
-        StartPetCommand = new RelayCommand(StartPet, () => !IsPetRunning);
-        StopPetCommand = new RelayCommand(StopPet, () => IsPetRunning);
+        // The run buttons are never disabled. A button that is greyed out
+        // because a flag drifted out of sync is a dead end: the user clicks
+        // it, nothing happens, and the pet never comes back. The commands
+        // report what the pet was actually doing instead.
+        StartPetCommand = new RelayCommand(StartPet);
+        StopPetCommand = new RelayCommand(StopPet);
         TogglePetCommand = new RelayCommand(() =>
         {
             if (IsPetRunning)
@@ -109,7 +113,7 @@ public sealed class MainViewModel : ObservableObject
                 StartPet();
             }
         });
-        SwitchCharacterCommand = new RelayCommand(SwitchCharacterNow, () => IsPetRunning);
+        SwitchCharacterCommand = new RelayCommand(SwitchCharacterNow);
         DismissNoticeCommand = new RelayCommand(DismissNotice);
         Toggle3DArtworkCommand = new RelayCommand(
             () => Change3DArtwork(!_settings.Use3DArtwork));
@@ -140,7 +144,7 @@ public sealed class MainViewModel : ObservableObject
     public SettingsStore Settings { get; }
 
     /// <summary>The overlay controller behind the panel.</summary>
-    public DesktopPet Pet { get; }
+    public IPetOverlay Pet { get; }
 
     /// <summary>The newest settings snapshot.</summary>
     public AppSettings CurrentSettings => _settings;
@@ -215,18 +219,27 @@ public sealed class MainViewModel : ObservableObject
     }
 
     /// <summary>Whether the overlay is on the desktop.</summary>
+    /// <remarks>
+    /// The tab's own flag is pushed on <em>every</em> assignment, not only on
+    /// a change of this one. The two flags drifted apart before: the tab kept
+    /// saying "the pet is with you" while the pet was gone, and its start
+    /// button - whose CanExecute reads that flag - stayed disabled for good.
+    /// </remarks>
     public bool IsPetRunning
     {
         get => _isPetRunning;
         private set
         {
-            if (!SetProperty(ref _isPetRunning, value))
-            {
-                return;
-            }
+            var changed = SetProperty(ref _isPetRunning, value);
 
             PetTab.IsRunning = value;
-            OnPropertiesChanged(nameof(RunStateText), nameof(StatusText));
+            PetTab.RaiseCanExecuteChanged();
+
+            if (changed)
+            {
+                OnPropertiesChanged(nameof(RunStateText), nameof(StatusText));
+            }
+
             UpdateStatus();
         }
     }
@@ -260,7 +273,20 @@ public sealed class MainViewModel : ObservableObject
     /// Re-reads the overlay state after something outside the panel started
     /// or stopped it (the <c>--pet</c> command line switch).
     /// </summary>
-    public void RefreshFromPet()
+    public void RefreshFromPet() => SyncPetState();
+
+    /// <summary>
+    /// Reads the pet's real state and pushes it into the panel.
+    /// </summary>
+    /// <remarks>
+    /// This is the one place that decides whether the panel believes the pet
+    /// is running. It is called on every status tick and after every start or
+    /// stop - no matter whether the request came from the panel, from the
+    /// tray or from the command line. A start that happened in the tray used
+    /// to leave the panel behind with a stale state, and a stale state is
+    /// what turned the "启动桌宠" button into a dead end.
+    /// </remarks>
+    public void SyncPetState()
     {
         IsPetRunning = Pet.IsRunning;
         UpdateStatus();
@@ -415,7 +441,7 @@ public sealed class MainViewModel : ObservableObject
     {
         try
         {
-            Pet.Start();
+            var outcome = Pet.Start();
 
             // The overlay starts with its own defaults; push the persisted
             // appearance right away so the slider values are honoured. The
@@ -424,25 +450,46 @@ public sealed class MainViewModel : ObservableObject
             Pet.SetCharacter(_settings.SelectedCharacter);
             Pet.SizeScale = _settings.PetScale;
             Pet.Opacity = _settings.PetAlpha;
-            IsPetRunning = Pet.IsRunning;
-            _sizeChangePendingRestart = false;
-            Report(NoticeKind.Success, "桌宠上桌啦，双击它可以聊天。");
+
+            SyncPetState();
+
+            if (Pet.IsRunning)
+            {
+                _sizeChangePendingRestart = false;
+            }
+
+            switch (outcome)
+            {
+                case PetStartOutcome.AlreadyRunning:
+                    Report(NoticeKind.Info, "桌宠已经在桌面上啦。");
+                    break;
+
+                case PetStartOutcome.Rebuilt:
+                    Report(NoticeKind.Success, "桌宠的窗口不见了，已经重新拉起来～");
+                    break;
+
+                case PetStartOutcome.Unavailable:
+                    Report(NoticeKind.Error, "桌宠已经退出了，从托盘重新启动一次应用就好。");
+                    break;
+
+                default:
+                    Report(NoticeKind.Success, "桌宠上桌啦，双击它可以聊天。");
+                    break;
+            }
         }
         catch (Exception exception)
         {
             Report(NoticeKind.Error, $"启动失败：{exception.Message}");
+            SyncPetState();
         }
-
-        UpdateStatus();
     }
 
     /// <summary>Stops the overlay.</summary>
     public void StopPet()
     {
         Pet.Stop();
-        IsPetRunning = Pet.IsRunning;
+        SyncPetState();
         Report(NoticeKind.Info, "桌宠已收起，设置都还留着。");
-        UpdateStatus();
     }
 
     /// <summary>Plays one animation on the overlay.</summary>
@@ -662,7 +709,15 @@ public sealed class MainViewModel : ObservableObject
             }));
     }
 
-    private void OnStatusTick(object? sender, EventArgs e) => UpdateStatus();
+    /// <summary>
+    /// Polls the pet's real state once a second.
+    /// </summary>
+    /// <remarks>
+    /// The pet can be started and stopped from the tray, from the panel or
+    /// from the command line. The panel therefore has to look at the pet
+    /// itself instead of trusting its own last known state.
+    /// </remarks>
+    private void OnStatusTick(object? sender, EventArgs e) => SyncPetState();
 
     private void OnNoticeTimeout(object? sender, EventArgs e)
     {

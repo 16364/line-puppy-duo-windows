@@ -587,15 +587,6 @@ public sealed class RadialMenu : IDisposable
         {
             canvas.Clear(SKColors.Transparent);
 
-            using (var fadePaint = new SKPaint
-            {
-                Color = new SKColor(255, 255, 255, (byte)Math.Clamp(_alpha, 0, 255)),
-                IsAntialias = true,
-            })
-            {
-                canvas.SaveLayer(new SKRect(0, 0, bitmap.Width, bitmap.Height), fadePaint);
-            }
-
             _renderer.Draw(
                 canvas,
                 bitmap.Width,
@@ -606,9 +597,14 @@ public sealed class RadialMenu : IDisposable
                 _character,
                 _pressedIndex,
                 _scale);
-
-            canvas.Restore();
         }
+
+        // The fade is applied to the whole window instead of to a canvas
+        // layer. A layer over the full screen is allocated - and composited -
+        // on every single frame: fifteen megabytes sixty times a second for a
+        // picture that does not even change. The window opacity does the same
+        // job for free, and it is exactly what the Android view fades.
+        _window.SetAlpha((byte)Math.Clamp(_alpha, 0, 255));
 
         unsafe
         {

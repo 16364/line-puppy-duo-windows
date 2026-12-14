@@ -42,19 +42,26 @@ public sealed class RelayCommand : ICommand
         _canExecute = canExecute;
     }
 
-    /// <inheritdoc />
-    public event EventHandler? CanExecuteChanged
-    {
-        add
-        {
-            // Nothing is subscribed to the UI's CommandManager here: WPF
-            // already re-queries CanExecute when the input queue goes idle.
-        }
+    /// <summary>
+    /// Raised when the command may have become executable (or not).
+    /// </summary>
+    /// <remarks>
+    /// This used to be an empty event. WPF re-queries <see cref="CanExecute"/>
+    /// when the input queue goes idle, which is often enough for a panel
+    /// whose buttons only change state on the UI thread - but it left the
+    /// buttons showing a stale state until the next idle moment, and the
+    /// panel's run buttons were the ones that mattered: a start button that
+    /// still believed the pet was running did nothing at all when it was
+    /// clicked. The event is real now, and the view model raises it the
+    /// moment the pet's state changes.
+    /// </remarks>
+    public event EventHandler? CanExecuteChanged;
 
-        remove
-        {
-        }
-    }
+    /// <summary>
+    /// Tells the bound controls to ask <see cref="CanExecute"/> again.
+    /// </summary>
+    public void RaiseCanExecuteChanged() =>
+        CanExecuteChanged?.Invoke(this, EventArgs.Empty);
 
     /// <inheritdoc />
     public bool CanExecute(object? parameter) => _canExecute?.Invoke(parameter) ?? true;
