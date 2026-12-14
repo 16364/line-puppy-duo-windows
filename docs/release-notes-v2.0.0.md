@@ -34,7 +34,7 @@ Windows 桌面宠物：**马尔济斯**（纯白举黄花）与**小金毛**（�
 
 ### 下载
 
-**`LinePuppyDuo-v2.0.0-win-x64.zip`**（84.8 MB）
+**`LinePuppyDuo-v2.0.0-win-x64.zip`**（87.2 MB）
 
 解压后双击 `LinePuppyDuo.exe` 即可运行，**不需要安装 .NET**（自包含发布）。
 
